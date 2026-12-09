@@ -127,7 +127,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                 val msg = it.message ?: it.toString()
                 s.error = msg
                 if (it is Subscription.NeedHwid && id == null) s.hwidRetry = url
-                if (id != null) snackbars.error(msg)
+                if (id != null) snackbars.warn(msg)
             }
         }
     }

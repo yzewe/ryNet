@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -40,9 +41,13 @@ import kotlinx.coroutines.delay
 class Snackbars {
     internal var current by mutableStateOf<Msg?>(null)
 
-    internal data class Msg(@StringRes val title: Int, val body: String, val copy: Boolean = true, val id: Long = System.nanoTime())
+    internal data class Msg(@StringRes val title: Int, val body: String, val copy: Boolean = true, val top: Boolean = false, val id: Long = System.nanoTime())
 
     fun error(body: String) = show(R.string.snackbar_error, body)
+
+    fun warn(body: String) {
+        current = Msg(R.string.snackbar_error, body, copy = false, top = true)
+    }
     fun notice(body: String) {
         current = Msg(R.string.snackbar_done, body, copy = false)
     }
@@ -73,16 +78,17 @@ fun BoxScope.SnackbarHost(s: Snackbars) {
         if (s.current?.id == msg.id) s.current = null
     }
     val motion = MaterialTheme.motionScheme
+    val top = shown?.top == true
     AnimatedVisibility(
         visible = visible,
-        modifier = Modifier.align(Alignment.BottomCenter),
-        enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-        exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec())
+        modifier = Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter),
+        enter = slideInVertically(motion.defaultSpatialSpec()) { if (top) -it else it } + fadeIn(motion.defaultEffectsSpec()),
+        exit = slideOutVertically(motion.fastSpatialSpec()) { if (top) -it else it } + fadeOut(motion.fastEffectsSpec())
     ) {
         val m = shown ?: return@AnimatedVisibility
         Snackbar(
             modifier = Modifier
-                .navigationBarsPadding()
+                .then(if (m.top) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding())
                 .padding(12.dp)
                 .clickable(remember { MutableInteractionSource() }, null) { visible = false },
             action = if (m.copy) {
