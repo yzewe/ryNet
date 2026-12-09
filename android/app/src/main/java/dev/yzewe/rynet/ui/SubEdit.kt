@@ -56,8 +56,9 @@ fun SubEditDialog(
     sub: Sub,
     balancers: Boolean,
     split: Boolean,
+    dedupe: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String?, url: String, split: Boolean, done: (String?) -> Unit) -> Unit
+    onSave: (name: String?, url: String, split: Boolean, dedupe: Boolean, done: (String?) -> Unit) -> Unit
 ) {
     val host = hostOf(sub.info.url)
     val initialName = sub.name ?: sub.panelTitle.orEmpty()
@@ -66,6 +67,7 @@ fun SubEditDialog(
     var busy by rememberSaveable { mutableStateOf(false) }
     var failed by rememberSaveable { mutableStateOf<String?>(null) }
     var splitOn by rememberSaveable { mutableStateOf(split) }
+    var dedupeOn by rememberSaveable { mutableStateOf(dedupe) }
     val view = LocalView.current
     val plugin = dev.yzewe.rynet.data.Plugins.idOf(sub.info.url) != null
     val valid = plugin || Subs.validUrl(url)
@@ -80,10 +82,10 @@ fun SubEditDialog(
             typed.isEmpty() || typed == sub.panelTitle -> null
             else -> typed
         }
-        if (resolved == sub.name && Subs.sameUrl(Subs.withScheme(url), sub.info.url) && splitOn == split) return onDismiss()
+        if (resolved == sub.name && Subs.sameUrl(Subs.withScheme(url), sub.info.url) && splitOn == split && dedupeOn == dedupe) return onDismiss()
         busy = true
         failed = null
-        onSave(resolved, url.trim(), splitOn) { error ->
+        onSave(resolved, url.trim(), splitOn, dedupeOn) { error ->
             busy = false
             failed = error
             view.haptic(if (error == null) Haptic.Confirm else Haptic.Reject)
@@ -133,24 +135,8 @@ fun SubEditDialog(
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(urlFocus).remoteField(MaterialTheme.shapes.large)
                 )
-                if (balancers) {
-                    Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).toggleable(splitOn, enabled = !busy, role = Role.Switch) { splitOn = it }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(stringResource(R.string.servers_expand_balancers), style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                stringResource(R.string.servers_expand_balancers_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = splitOn, onCheckedChange = null, enabled = !busy)
-                    }
-                }
+                if (balancers) SwitchRow(stringResource(R.string.servers_expand_balancers), stringResource(R.string.servers_expand_balancers_hint), splitOn, !busy) { splitOn = it }
+                SwitchRow(stringResource(R.string.servers_hide_duplicates), stringResource(R.string.servers_hide_duplicates_hint), dedupeOn, !busy) { dedupeOn = it }
             }
         },
         confirmButton = {
@@ -162,4 +148,20 @@ fun SubEditDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.servers_cancel)) } }
     )
+}
+
+@Composable
+private fun SwitchRow(title: String, hint: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
 }

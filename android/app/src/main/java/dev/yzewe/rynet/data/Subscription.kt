@@ -333,6 +333,46 @@ object Subscription {
         if (p.members.isEmpty()) listOf(p) else p.members.map { m -> m.copy(name = "${p.name} [${m.name}]") }
     }
 
+    fun dedupe(profiles: List<Profile>): List<Profile> {
+        val uniform = profiles.groupBy { Profile.parentOf(it.remarks) }
+            .filterKeys { it != null }
+            .filterValues { g -> g.size > 1 && g.map { it.flag }.distinct().size == 1 }
+            .keys
+        fun score(p: Profile): Int {
+            val parent = Profile.parentOf(p.remarks)
+            val own = p.remarks.substringAfter(Profile.MEMBER_SEP)
+            return (if (p.flag.isNotEmpty()) 8 else 0) +
+                (if (parent !in uniform) 4 else 0) +
+                (if (!generic(own) && !generic(p.name)) 2 else 0) +
+                (if (parent == null) 1 else 0)
+        }
+        val keep = HashMap<String, Int>()
+        profiles.forEachIndexed { i, p ->
+            val k = sameKey(p) ?: return@forEachIndexed
+            val was = keep[k]
+            if (was == null || score(p) > score(profiles[was])) keep[k] = i
+        }
+        return profiles.filterIndexed { i, p -> sameKey(p)?.let { keep[it] == i } ?: true }
+    }
+
+    private val GENERIC = Regex("^\\[?\\s*(proxy|auto|balancer|outbound|out|select|server)([-_ ]*\\d+)?\\s*]?$", RegexOption.IGNORE_CASE)
+
+    private fun generic(name: String): Boolean = name.isBlank() || GENERIC.matches(name.trim())
+
+    internal fun sameKey(p: Profile): String? {
+        if (p.placeholder) return null
+        if (p.members.isNotEmpty()) return p.members.map { sameKey(it) ?: return null }.sorted().joinToString("\n", "balancer:")
+        val link = p.link ?: return p.server?.let { listOf(p.kind, it, p.sni, p.fingerprint).joinToString("|") }
+        if (link.startsWith("vmess://", ignoreCase = true)) {
+            val o = decodeB64(link.substring(8).substringBefore('#'))?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (o != null) {
+                o.remove("ps")
+                return "vmess://" + o.keys().asSequence().sorted().joinToString("&") { "$it=${o.opt(it)}" }
+            }
+        }
+        return link.substringBefore('#')
+    }
+
     fun sections(profiles: List<Profile>, title: (Group) -> String = { it.name }): List<Section> {
         if (profiles.none { it.placeholder }) {
             return profiles.groupBy { it.group }.toSortedMap(compareBy { it.ordinal }).entries

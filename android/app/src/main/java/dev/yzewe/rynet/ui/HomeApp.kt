@@ -349,11 +349,13 @@ internal fun App(s: UiState, only: Screen? = null) {
             value = withContext(Dispatchers.IO) { runCatching { Subscription.parse(Subs.body(ctx, e.id) ?: "[]").any { it.members.isNotEmpty() } }.getOrDefault(false) }
         }
         val wasSplit = remember(e.id) { Subs.split(ctx, e.id) }
-        SubEditDialog(e, balancers, wasSplit, onDismiss = { editing = null }) { name, url, split, done ->
+        val wasDedupe = remember(e.id) { Subs.dedupe(ctx, e.id) }
+        SubEditDialog(e, balancers, wasSplit, wasDedupe, onDismiss = { editing = null }) { name, url, split, dedupe, done ->
             scope.launch {
                 val r = withContext(Dispatchers.IO) {
                     runCatching {
                         Subs.setSplit(ctx, e.id, split)
+                        Subs.setDedupe(ctx, e.id, dedupe)
                         Subs.edit(ctx, e.id, name, url)
                     }
                 }
@@ -362,7 +364,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                     if (moved) iconEpoch++
                     s.reloadSubs(ctx, sub.id)
                     val sel = s.selection
-                    if ((moved || split != wasSplit) && sel != null && sel.sub == sub.id) {
+                    if ((moved || split != wasSplit || dedupe != wasDedupe) && sel != null && sel.sub == sub.id) {
                         val list = s.profilesNow(sub.id)
                         if (list.byRemarks(sel.profile)?.supported != true) list.firstOrNull { it.supported }?.let { s.select(ctx, Selection(sub.id, it.remarks)) }
                     }

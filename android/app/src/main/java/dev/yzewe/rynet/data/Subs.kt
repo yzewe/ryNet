@@ -24,6 +24,7 @@ object Subs {
     private const val LAST = "last-servers.json"
     private const val NAMES = "sub-names.json"
     private const val SPLIT = "sub-split.json"
+    private const val DEDUPE = "sub-dedupe.json"
 
     private fun bodyFile(ctx: Context, id: String) = File(File(ctx.filesDir, "subs").apply { mkdirs() }, "$id.json")
 
@@ -78,20 +79,26 @@ object Subs {
     fun body(ctx: Context, id: String): String? = bodyFile(ctx, id).takeIf { it.exists() }?.readText()
 
     fun profiles(ctx: Context, id: String): List<Profile> = body(ctx, id)?.let { runCatching { Subscription.parse(it) }.getOrNull() }?.let { if (split(ctx, id)) Subscription.split(it) else it }
-        ?.let { Countries.flags(ctx, id, it) } ?: emptyList()
+        ?.let { Countries.flags(ctx, id, it) }?.let { if (dedupe(ctx, id)) Subscription.dedupe(it) else it } ?: emptyList()
 
-    private fun splitIds(ctx: Context): Set<String> = Store.read(ctx, SPLIT)?.let { t ->
+    private fun ids(ctx: Context, file: String): Set<String> = Store.read(ctx, file)?.let { t ->
         runCatching { JSONArray(t).let { a -> (0 until a.length()).map(a::getString).toSet() } }.getOrNull()
     }.orEmpty()
 
-    fun split(ctx: Context, id: String): Boolean = id in splitIds(ctx)
-
-    fun setSplit(ctx: Context, id: String, on: Boolean) {
-        val all = splitIds(ctx)
+    private fun setId(ctx: Context, file: String, id: String, on: Boolean) {
+        val all = ids(ctx, file)
         val now = if (on) all + id else all - id
         if (now == all) return
-        if (now.isEmpty()) Store.delete(ctx, SPLIT) else Store.write(ctx, SPLIT, JSONArray(now.toList()).toString())
+        if (now.isEmpty()) Store.delete(ctx, file) else Store.write(ctx, file, JSONArray(now.toList()).toString())
     }
+
+    fun split(ctx: Context, id: String): Boolean = id in ids(ctx, SPLIT)
+
+    fun setSplit(ctx: Context, id: String, on: Boolean) = setId(ctx, SPLIT, id, on)
+
+    fun dedupe(ctx: Context, id: String): Boolean = id in ids(ctx, DEDUPE)
+
+    fun setDedupe(ctx: Context, id: String, on: Boolean) = setId(ctx, DEDUPE, id, on)
 
     fun sameUrl(a: String, b: String): Boolean {
         fun norm(u: String): String {
@@ -159,6 +166,7 @@ object Subs {
     fun remove(ctx: Context, id: String) {
         save(ctx, list(ctx).filter { it.id != id })
         rename(ctx, id, null)
+        setDedupe(ctx, id, false)
         bodyFile(ctx, id).delete()
         SubIcon.remove(ctx, id)
         Pings.forget(ctx, id)
