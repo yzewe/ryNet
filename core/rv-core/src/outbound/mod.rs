@@ -63,6 +63,21 @@ impl Proxy {
         }
     }
 
+    /// Адрес сервера, к которому ходит аутбаунд. Нужен десктопу, чтобы
+    /// исключить собственное соединение клиента из его же туннеля.
+    pub fn server(&self) -> Option<(&str, u16)> {
+        match self {
+            Self::Basic(p) => Some((&p.stream.dialer.address, p.stream.dialer.port)),
+            Self::Vless(v) => Some((&v.stream().dialer.address, v.stream().dialer.port)),
+            Self::Vmess(v) => Some((&v.stream().dialer.address, v.stream().dialer.port)),
+            Self::Trojan(t) => Some((&t.stream().dialer.address, t.stream().dialer.port)),
+            Self::Shadowsocks(s) => Some((&s.stream().dialer.address, s.stream().dialer.port)),
+            Self::Hysteria(h) => Some(h.server()),
+            #[cfg(feature = "plugins")]
+            Self::Plugin(_) => None,
+        }
+    }
+
     pub async fn connect(&self, dest: Address, port: u16) -> Result<BoxStream, Error> {
         match self {
             Self::Basic(p) => p.connect(dest, port).await,

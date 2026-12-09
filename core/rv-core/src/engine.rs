@@ -1382,6 +1382,17 @@ impl Engine {
         &self.direct_nets
     }
 
+    /// Адреса серверов всех proxy-аутбаундов профиля (домен + порт).
+    pub fn proxy_servers(&self) -> Vec<(String, u16)> {
+        self.outs
+            .values()
+            .filter_map(|o| match o {
+                Out::Proxy(p) => p.server().map(|(h, p)| (h.to_string(), p)),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub fn tunnel_nets(&self) -> Vec<(IpAddr, u8)> {
         self.user_router.explicit_nets(|tag| !matches!(self.outs.get(tag), Some(Out::Direct)))
     }
