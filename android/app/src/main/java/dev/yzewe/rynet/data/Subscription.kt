@@ -362,7 +362,7 @@ object Subscription {
     internal fun sameKey(p: Profile): String? {
         if (p.placeholder) return null
         if (p.members.isNotEmpty()) return p.members.map { sameKey(it) ?: return null }.sorted().joinToString("\n", "balancer:")
-        val link = p.link ?: return p.server?.let { listOf(p.kind, it, p.sni, p.fingerprint).joinToString("|") }
+        val link = p.link ?: return null
         if (link.startsWith("vmess://", ignoreCase = true)) {
             val o = decodeB64(link.substring(8).substringBefore('#'))?.let { runCatching { JSONObject(it) }.getOrNull() }
             if (o != null) {

@@ -154,7 +154,7 @@
     <string name="servers_expand_balancers">Развернуть балансеры</string>
     <string name="servers_expand_balancers_hint">Показать каждый сервер балансера отдельно</string>
     <string name="servers_hide_duplicates">Скрыть дубли</string>
-    <string name="servers_hide_duplicates_hint">Скрыть серверы, которые повторяют другие под другим названием</string>
+    <string name="servers_hide_duplicates_hint">Одинаковые серверы под разными названиями покажутся один раз</string>
     <string name="servers_save">Сохранить</string>
     <string name="servers_search_servers">Поиск серверов</string>
     <string name="servers_pinned">Закреплённые</string>

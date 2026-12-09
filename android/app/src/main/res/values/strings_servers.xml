@@ -154,7 +154,7 @@
     <string name="servers_expand_balancers">Expand balancers</string>
     <string name="servers_expand_balancers_hint">Show each balancer server separately</string>
     <string name="servers_hide_duplicates">Hide duplicates</string>
-    <string name="servers_hide_duplicates_hint">Hide servers that repeat another one under a different name</string>
+    <string name="servers_hide_duplicates_hint">Identical servers under different names show up once</string>
     <string name="servers_save">Save</string>
     <string name="servers_search_servers">Search servers</string>
     <string name="servers_pinned">Pinned</string>

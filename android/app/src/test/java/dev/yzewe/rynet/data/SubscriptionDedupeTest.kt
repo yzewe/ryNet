@@ -38,6 +38,13 @@ class SubscriptionDedupeTest {
     }
 
     @Test
+    fun serversWithoutLinkStay() {
+        val a = Profile("🇫🇷 A", "A", "🇫🇷", Group.Main, "REALITY", true, emptyList(), server = "h1:443")
+        val b = Profile("🇫🇷 B", "B", "🇫🇷", Group.Main, "REALITY", true, emptyList(), server = "h1:443")
+        assertEquals(2, Subscription.dedupe(listOf(a, b)).size)
+    }
+
+    @Test
     fun differentServersStay() {
         val a = p("🇫🇷 A", "A", "🇫🇷", "vless://a@h1:443#A")
         val b = p("🇫🇷 B", "B", "🇫🇷", "vless://a@h2:443#B")
