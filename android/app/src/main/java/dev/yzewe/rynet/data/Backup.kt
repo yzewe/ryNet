@@ -14,7 +14,7 @@ object Backup {
     enum class Part(val key: String, @StringRes val title: Int, val settingsKeys: List<String>) {
         Subs("subs", R.string.settings_backup_part_subs, emptyList()),
         Routing("routing", R.string.settings_backup_part_routing, listOf("routingMode", "rules", "sets", "rest", "userRules", "fakeDns")),
-        Network("network", R.string.settings_backup_part_network, listOf("chain", "proxyMode", "proxyPort", "chainSub", "chainProfile", "fragment", "fragmentLength", "fragmentInterval", "mtu", "killSwitch", "background", "serverDns", "serverDnsCustom", "dnsServers", "perServerDns", "vpnAppsOnly")),
+        Network("network", R.string.settings_backup_part_network, listOf("chain", "proxyMode", "proxyPort", "chainSub", "chainProfile", "chainButton", "fragment", "fragmentLength", "fragmentInterval", "mtu", "killSwitch", "background", "serverDns", "serverDnsCustom", "dnsServers", "perServerDns", "vpnAppsOnly")),
         Ping("ping", R.string.settings_backup_part_ping, listOf("pingOnStart", "pingMode", "pingParallel", "pingTimeout", "pingUrl", "ipUrl", "healthCheck", "healthSec", "healthNotify", "autoSwitch", "healthIdle", "autoSelect", "autoFeature", "autoInterval", "reserveOnlyOnWhitelists")),
         SubSettings("subSettings", R.string.settings_backup_part_sub_settings, listOf("autoUpdate", "sendHwid", "subClient", "subHeaders", "hwid", "refreshNotices")),
         App("app", R.string.settings_backup_part_app, listOf("theme", "wallpaperColors", "seedColor", "orbStyle", "sort", "view", "sectionRadius", "sectionDivider", "serverInfo", "exitFlags", "pins", "notifyDetails", "liveUpdate", "autostart", "wifiPause", "lockOff", "debugLog", "sendLogs"))

@@ -23,6 +23,7 @@ data class HomeData(
     val via: Profile? = null,
     val chain: Boolean = false,
     val chainOn: Boolean = false,
+    val chainButton: Boolean = false,
     val pingWaiting: Boolean = false,
     val subIndex: Int = 0,
     val subCount: Int = 1,

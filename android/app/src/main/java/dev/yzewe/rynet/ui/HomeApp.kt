@@ -733,6 +733,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                     via = chainEntry,
                     chain = s.settings.chain && s.settings.chainEntry() != sel,
                     chainOn = s.settings.chain,
+                    chainButton = s.settings.chainButton,
                     subIndex = s.subs.indexOfFirst { it.id == sub?.id }.coerceAtLeast(0),
                     subCount = s.subs.size,
                     quickServers = {

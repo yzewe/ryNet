@@ -140,6 +140,8 @@
     <string name="settings_net_anti_censorship">Anti-censorship</string>
     <string name="settings_net_chain">Chain</string>
     <string name="settings_net_chain_summary">Traffic goes through two servers: entry and exit</string>
+    <string name="settings_net_chain_button">Chain button on home</string>
+    <string name="settings_net_chain_button_summary">Quick chain toggle next to settings on the home screen</string>
     <string name="settings_net_fragment">TLS fragmentation</string>
     <string name="settings_net_fragment_summary">Helps get past blocking at some providers</string>
     <string name="settings_net_kill_switch">Kill switch</string>

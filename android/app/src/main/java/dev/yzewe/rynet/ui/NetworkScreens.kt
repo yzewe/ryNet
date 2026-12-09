@@ -79,6 +79,13 @@ internal fun NetworkGroup(settings: Settings, onChange: (Settings) -> Unit) {
                 settings.chain
             ) { onChange(settings.copy(chain = !settings.chain)) },
             Item(
+                Glyph.Home,
+                MaterialShapes.Cookie6Sided,
+                stringResource(R.string.settings_net_chain_button),
+                stringResource(R.string.settings_net_chain_button_summary),
+                settings.chainButton
+            ) { onChange(settings.copy(chainButton = !settings.chainButton)) },
+            Item(
                 Glyph.Cut,
                 MaterialShapes.Cookie12Sided,
                 stringResource(R.string.settings_net_fragment),

@@ -237,6 +237,7 @@ data class Settings(
     val chain: Boolean = false,
     val chainSub: String = "",
     val chainProfile: String = "",
+    val chainButton: Boolean = false,
     val autoSelect: Boolean = false,
     val autoFeature: Boolean = false,
     val autoSkipSubs: List<String> = emptyList(),
@@ -352,6 +353,7 @@ data class Settings(
         .put("chain", chain)
         .put("chainSub", chainSub)
         .put("chainProfile", chainProfile)
+        .put("chainButton", chainButton)
         .put("autoSelect", autoSelect)
         .put("autoFeature", autoFeature)
         .put("autoSkipSubs", JSONArray(autoSkipSubs))
@@ -527,6 +529,7 @@ data class Settings(
                 chain = o.optBoolean("chain", false),
                 chainSub = o.optString("chainSub"),
                 chainProfile = o.optString("chainProfile"),
+                chainButton = o.optBoolean("chainButton", false),
                 autoSelect = o.optBoolean("autoSelect", false),
                 autoFeature = o.optBoolean("autoFeature", o.optBoolean("autoSelect", false)),
                 autoSkipSubs = o.optJSONArray("autoSkipSubs")?.let { a -> (0 until a.length()).map(a::optString).filter(String::isNotEmpty) }.orEmpty(),

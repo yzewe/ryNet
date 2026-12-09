@@ -140,6 +140,8 @@
     <string name="settings_net_anti_censorship">Обход блокировок</string>
     <string name="settings_net_chain">Цепочка</string>
     <string name="settings_net_chain_summary">Трафик идёт через два сервера: вход и выход</string>
+    <string name="settings_net_chain_button">Кнопка цепочки на главном</string>
+    <string name="settings_net_chain_button_summary">Быстрое вкл/выкл цепочки рядом с настройками</string>
     <string name="settings_net_fragment">Фрагментация TLS</string>
     <string name="settings_net_fragment_summary">Помогает обойти блокировки у части провайдеров</string>
     <string name="settings_net_kill_switch">Защита от утечки трафика</string>

@@ -94,6 +94,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -191,7 +193,7 @@ fun GrainHomeScreen(
     val look = Look(c, glow)
     Box(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }.grainBackground(look, field, d.bg, grid, dots, DotMotion({ reveal.value }, { if (orbAt.isSpecified && origin.isSpecified) orbAt - origin else Offset.Unspecified }, { orbR }, { blend.value }, { wave.value }))) {
         Column(if (pane) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding()) {
-            Bar(act.onSpeed.takeIf { d.profile?.supported == true }, act.onSettings, look)
+            Bar(act.onSpeed.takeIf { d.profile?.supported == true }, act.onSettings, look, d.chainOn.takeIf { d.chainButton }, { act.onChainSwitch(!d.chainOn) })
             Column(Modifier.padding(horizontal = 16.dp)) {
                 var lastAlert by remember { mutableStateOf(d.alert) }
                 if (d.alert != null) lastAlert = d.alert
@@ -449,22 +451,30 @@ private fun Modifier.grainBackground(look: Look, field: BlobField, bg: HomeBg, g
 }
 
 @Composable
-private fun Bar(onSpeed: (() -> Unit)?, onSettings: () -> Unit, look: Look) {
+private fun Bar(onSpeed: (() -> Unit)?, onSettings: () -> Unit, look: Look, chainOn: Boolean? = null, onChain: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp)) {
             if (onSpeed != null) BarButton(Glyph.Speed, stringResource(R.string.home_speed), look, onSpeed)
         }
+        if (chainOn != null) Spacer(Modifier.width(56.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_shield), null, tint = look.icon, modifier = Modifier.size(24.dp))
             Text("ryNet", color = look.icon, fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 2.dp))
+        }
+        if (chainOn != null) {
+            BarButton(Glyph.Link, stringResource(R.string.home_chain), look, onChain, active = chainOn)
+            Spacer(Modifier.width(8.dp))
         }
         BarButton(Glyph.Settings, stringResource(R.string.home_settings), look, onSettings)
     }
 }
 
 @Composable
-private fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, look: Look, onClick: () -> Unit) {
+private fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, look: Look, onClick: () -> Unit, active: Boolean? = null) {
     val view = LocalView.current
+    val c = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (active == true) c.primary else look.button, label = "barBg")
+    val tint by animateColorAsState(if (active == true) c.onPrimary else look.icon, label = "barTint")
     val src = remember { MutableInteractionSource() }
     Box(
         Modifier
@@ -472,15 +482,18 @@ private fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
             .pressSquish(src, 0.9f)
             .shadow(6.dp, CircleShape, ambientColor = look.shade, spotColor = look.shade)
             .clip(CircleShape)
-            .background(look.button)
+            .background(bg)
             .clickable(src, ripple()) {
                 view.haptic(Haptic.Tap)
                 onClick()
             }
-            .semantics { contentDescription = label },
+            .semantics {
+                contentDescription = label
+                if (active != null) toggleableState = ToggleableState(active)
+            },
         contentAlignment = Alignment.Center
     ) {
-        FilledIcon(icon, label, look.icon, Modifier.size(24.dp))
+        FilledIcon(icon, label, tint, Modifier.size(24.dp))
     }
 }
 

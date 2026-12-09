@@ -3,6 +3,7 @@
     <string name="home_geo_loading">Загрузка…</string>
     <string name="home_geo_download">Скачать</string>
     <string name="home_speed">Скорость</string>
+    <string name="home_chain">Цепочка</string>
     <string name="home_settings">Настройки</string>
     <string name="home_no_response">Сервер не отвечает</string>
     <string name="home_waiting_network">Жду сеть…</string>
