@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,6 +81,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -219,15 +221,18 @@ fun RulesScreen(
         view.haptic(if (t.enabled) Haptic.ToggleOff else Haptic.ToggleOn)
         change(current.copy(sets = current.sets.map { if (it.id == id) it.copy(enabled = !it.enabled) else it }))
     }
-    PageScaffold(stringResource(R.string.rules_title), onBack = onBack, list = list, floatingActionButton = {
-        AddMenu(
-            menu,
-            { menu = it },
-            onRule = { editing = -1 to null },
-            onSet = { onSet(null) },
-            onLink = { linking = true },
-            onTailscale = { tailscale = true }
-        )
+    PageScaffold(stringResource(R.string.rules_title), onBack = onBack, list = list, overlay = {
+        Scrim(menu) { menu = false }
+        Box(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp)) {
+            AddMenu(
+                menu,
+                { menu = it },
+                onRule = { editing = -1 to null },
+                onSet = { onSet(null) },
+                onLink = { linking = true },
+                onTailscale = { tailscale = true }
+            )
+        }
     }, bottom = 96.dp) {
         val smart = settings.routing == RoutingMode.Smart
         val bySub = if (settings.routing == RoutingMode.Subscription) subscription ?: SubscriptionView("", emptyList(), RuleAction.Proxy) else null
@@ -366,10 +371,14 @@ private fun AddMenu(open: Boolean, onOpen: (Boolean) -> Unit, onRule: () -> Unit
     FloatingActionButtonMenu(
         expanded = open,
         button = {
+            val corner by androidx.compose.animation.core.animateDpAsState(if (open) 28.dp else 16.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "fabCorner")
             ToggleFloatingActionButton(
                 checked = open,
                 onCheckedChange = onOpen,
+                containerSize = { 56.dp },
+                containerCornerRadius = { 16.dp + 12.dp * it },
                 modifier = Modifier
+                    .shadow(6.dp, RoundedCornerShape(corner), ambientColor = RaisedShade, spotColor = RaisedShade)
                     .onGloballyPositioned { origin = it.positionInRoot() }
                     .pointerInput(Unit) {
                         awaitEachGesture {
@@ -468,7 +477,7 @@ private fun kindIcon(k: RuleKind) = when (k) {
 internal fun ActionTag(a: RuleAction, server: String? = null, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val (bg, fg) = when (a) {
-        RuleAction.Proxy -> c.primaryContainer to c.onPrimaryContainer
+        RuleAction.Proxy -> c.primary.copy(alpha = 0.14f) to c.primary
         RuleAction.Direct -> c.secondaryContainer to c.onSecondaryContainer
         RuleAction.Block -> c.errorContainer to c.onErrorContainer
         RuleAction.Server -> c.tertiaryContainer to c.onTertiaryContainer

@@ -9,6 +9,7 @@
     <string name="servers_qr_code">QR-код</string>
     <string name="servers_support">Поддержка</string>
     <string name="servers_edit">Изменить</string>
+    <string name="servers_reorder">Изменить порядок</string>
     <string name="servers_auto_select">Автовыбор</string>
     <string name="servers_title">Серверы</string>
     <string name="servers_my_servers">Свои серверы</string>

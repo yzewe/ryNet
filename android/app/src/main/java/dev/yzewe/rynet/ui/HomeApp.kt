@@ -101,7 +101,7 @@ internal fun App(s: UiState, only: Screen? = null) {
     var iconEpoch by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Sub?>(null) }
 
-    fun fetch(url: String, id: String? = null, then: (Sub) -> Unit = {}) {
+    fun fetch(url: String, id: String? = null, auto: Boolean = false, then: (Sub) -> Unit = {}) {
         if (id == null) s.loading = true else s.refreshing += id
         s.error = null
         s.hwidRetry = null
@@ -127,7 +127,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                 val msg = it.message ?: it.toString()
                 s.error = msg
                 if (it is Subscription.NeedHwid && id == null) s.hwidRetry = url
-                if (id != null) snackbars.warn(msg)
+                if (id != null && (!auto || s.settings.refreshNotices)) snackbars.warn(msg)
             }
         }
     }
@@ -136,7 +136,7 @@ internal fun App(s: UiState, only: Screen? = null) {
         for (sub in s.subs.filterNot(Local::isLocal)) {
             val every = (sub.info.updateIntervalHours ?: 24) * 3_600_000L
             if (s.settings.autoUpdate && System.currentTimeMillis() - sub.info.updatedAt > every) {
-                fetch(sub.info.url, sub.id)
+                fetch(sub.info.url, sub.id, auto = true)
             } else if (SubIcon.load(ctx, sub.id) == null) {
                 launch(Dispatchers.IO) {
                     runCatching { SubIcon.fetch(ctx, sub.id, sub.info) }
@@ -520,6 +520,10 @@ internal fun App(s: UiState, only: Screen? = null) {
             },
             onRefreshAll = { s.subs.filter { it.id !in s.refreshing && !Local.isLocal(it) }.forEach { x -> fetch(x.info.url, x.id) } },
             actions = SubActions(
+                onReorder = { ids ->
+                    Subs.reorder(ctx, ids)
+                    s.reloadSubs(ctx)
+                },
                 onRefresh = { fetch(it.info.url, it.id) },
                 onEdit = { editing = it },
                 onCopyAll = { x ->

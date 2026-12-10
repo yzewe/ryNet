@@ -101,6 +101,11 @@ fn prepare(
             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
             .unwrap_or_default(),
         background: opts_json.get("background").and_then(|v| v.as_bool()).unwrap_or(false),
+        proxy_hosts: opts_json
+            .get("proxyHosts")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .unwrap_or_default(),
     };
     if rv_core::engine::tunnel_dns(&mut profile_owned, &opts, &[]) {
         tracing::info!(target: "rv::core", "dns: none set, names go to {} through the tunnel, local ones to the system resolver", rv_core::engine::TUNNEL_DNS);

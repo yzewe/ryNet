@@ -183,7 +183,7 @@ fun RuleSetScreen(id: String?, settings: Settings, onChange: (Settings) -> Unit,
     ) {
         item(key = "look") { LookCard(set) { update(it) } }
         item(key = "where") {
-            Column(Modifier.padding(top = Segments.Gap)) {
+            Column(Modifier.padding(top = 12.dp)) {
                 Group(
                     top = {
                         GroupCard {

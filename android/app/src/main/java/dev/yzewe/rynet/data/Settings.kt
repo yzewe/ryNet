@@ -176,7 +176,7 @@ enum class Fragment(
 
 data class Settings(
     val routing: RoutingMode = RoutingMode.Subscription,
-    val pingMode: PingMode = PingMode.Proxy,
+    val pingMode: PingMode = PingMode.ProxyWarm,
     val pingOnStart: Boolean = false,
     val sort: ServerSort = ServerSort.Default,
     val view: ServerView = ServerView.Groups,
@@ -466,7 +466,7 @@ data class Settings(
             Settings(
                 routing = RoutingMode.of(o.optString("routingMode"))
                     ?: if (o.optBoolean("subscriptionRules", true)) RoutingMode.Subscription else RoutingMode.Global,
-                pingMode = PingMode.of(o.optString("pingMode")) ?: PingMode.Proxy,
+                pingMode = PingMode.of(o.optString("pingMode")) ?: PingMode.ProxyWarm,
                 pingOnStart = o.optBoolean("pingOnStart", false),
                 sort = ServerSort.of(o.optString("sort")) ?: ServerSort.Default,
                 view = ServerView.of(o.optString("view")) ?: ServerView.Groups,

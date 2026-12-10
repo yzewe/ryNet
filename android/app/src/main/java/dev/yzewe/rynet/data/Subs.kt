@@ -49,6 +49,11 @@ object Subs {
         Store.write(ctx, INDEX, arr.toString())
     }
 
+    fun reorder(ctx: Context, ids: List<String>) {
+        val pos = ids.withIndex().associate { it.value to it.index }
+        save(ctx, list(ctx).sortedBy { pos[it.id] ?: Int.MAX_VALUE })
+    }
+
     private fun names(ctx: Context): Map<String, String> = Store.read(ctx, NAMES)?.let { t ->
         runCatching { JSONObject(t).let { o -> o.keys().asSequence().associateWith(o::optString).filterValues(String::isNotBlank) } }.getOrNull()
     }.orEmpty()

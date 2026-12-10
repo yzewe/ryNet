@@ -475,7 +475,7 @@ private fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
         Modifier
             .size(48.dp)
             .pressSquish(src, 0.9f)
-            .shadow(6.dp, CircleShape, ambientColor = look.shade, spotColor = look.shade)
+            .shadow(6.dp, CircleShape, ambientColor = RaisedShade, spotColor = RaisedShade)
             .clip(CircleShape)
             .background(look.button)
             .clickable(src, ripple()) {
@@ -594,7 +594,18 @@ private fun GrainStatus(d: HomeData, act: HomeActions, clock: State<Long>, look:
         Spacer(Modifier.height(4.dp))
         val since = vpn.since.takeIf { on && it > 0 }
         val flag = d.exit?.flag?.takeIf { on && it.isNotEmpty() }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val ip = d.exit?.ip?.takeIf { on }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val view = androidx.compose.ui.platform.LocalView.current
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = if (ip == null) Modifier else Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {
+                (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("IP", ip))
+                if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(ctx, R.string.plugins_copied, android.widget.Toast.LENGTH_SHORT).show()
+                view.haptic(Haptic.Confirm)
+            }
+        ) {
             androidx.compose.animation.AnimatedVisibility(flag != null, enter = fadeIn() + androidx.compose.animation.expandHorizontally(), exit = fadeOut() + androidx.compose.animation.shrinkHorizontally()) {
                 var shown by remember { mutableStateOf(flag.orEmpty()) }
                 if (flag != null) shown = flag

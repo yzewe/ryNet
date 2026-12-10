@@ -259,6 +259,7 @@ fun SettingsTab(version: String, onPage: (SettingsPage) -> Unit, onDiag: () -> U
 private fun FooterBand(version: String, onDiag: () -> Unit, bottom: Dp) {
     val c = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val wave = 6.dp
     Column(
         Modifier
@@ -285,7 +286,7 @@ private fun FooterBand(version: String, onDiag: () -> Unit, bottom: Dp) {
             .combinedClickable(
                 interactionSource = null,
                 indication = null,
-                onClick = {},
+                onClick = { ctx.startActivity(SettingsActivity.about(ctx)) },
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onDiag()
@@ -537,6 +538,8 @@ private fun ServersGroup(settings: Settings, onChange: (Settings) -> Unit) {
     val width = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val shown = settings.grid.takeIf { it.fixed(width) != null } ?: dev.yzewe.rynet.data.ServerGrid.entries.first { it.columns == adaptiveColumns(width) }
     ChoiceBlock(stringResource(R.string.settings_servers_columns), dev.yzewe.rynet.data.ServerGrid.entries.filter { it.columns != null && (it.columns < 3 || width >= 560) }, shown, { res.getString(it.title) }) { onChange(settings.copy(grid = it)) }
+    ChoiceBlock(stringResource(R.string.settings_servers_sort), ServerSort.entries, settings.sort, { res.getString(it.title) }) { onChange(settings.copy(sort = it)) }
+    ChoiceBlock(stringResource(R.string.settings_servers_caption), ServerInfo.entries, settings.serverInfo, { res.getString(it.title) }) { onChange(settings.copy(serverInfo = it)) }
     Group(
         items = listOf(
             Item(
@@ -548,8 +551,6 @@ private fun ServersGroup(settings: Settings, onChange: (Settings) -> Unit) {
             ) { onChange(settings.copy(exitFlags = !settings.exitFlags)) }
         )
     )
-    ChoiceBlock(stringResource(R.string.settings_servers_sort), ServerSort.entries, settings.sort, { res.getString(it.title) }) { onChange(settings.copy(sort = it)) }
-    ChoiceBlock(stringResource(R.string.settings_servers_caption), ServerInfo.entries, settings.serverInfo, { res.getString(it.title) }) { onChange(settings.copy(serverInfo = it)) }
 }
 
 @Composable
@@ -594,6 +595,7 @@ private fun SubClientBlock(client: SubClient, headers: String, onChange: (SubCli
 private fun Footer(version: String, onDiag: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -602,7 +604,7 @@ private fun Footer(version: String, onDiag: () -> Unit) {
             .combinedClickable(
                 interactionSource = null,
                 indication = null,
-                onClick = {},
+                onClick = { ctx.startActivity(SettingsActivity.about(ctx)) },
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onDiag()
@@ -630,7 +632,7 @@ private fun Footer(version: String, onDiag: () -> Unit) {
                 androidx.compose.ui.res.painterResource(dev.yzewe.rynet.R.drawable.ic_wordmark),
                 stringResource(R.string.app_name),
                 tint = c.onSurfaceVariant,
-                modifier = Modifier.offset(y = 1.63.dp).size(width = 31.97.dp, height = 13.26.dp)
+                modifier = Modifier.offset(y = 0.4.dp).size(width = 31.97.dp, height = 13.26.dp)
             )
             Spacer(Modifier.width(6.dp))
             Text(version, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)

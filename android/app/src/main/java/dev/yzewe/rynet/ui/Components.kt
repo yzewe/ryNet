@@ -6,6 +6,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -209,3 +211,19 @@ fun Chip(
 fun navBottom(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 internal val RaisedShade = Color.Black.copy(alpha = 0.6f)
+
+@Composable
+internal fun androidx.compose.foundation.layout.BoxScope.Scrim(visible: Boolean, onDismiss: (() -> Unit)? = null) {
+    val a by androidx.compose.animation.core.animateFloatAsState(if (visible) 0.2f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "scrim")
+    if (a > 0.001f) {
+        Box(
+            Modifier.matchParentSize().background(Color.Black.copy(alpha = a)).then(
+                if (visible && onDismiss != null) {
+                    Modifier.pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                } else {
+                    Modifier
+                }
+            )
+        )
+    }
+}

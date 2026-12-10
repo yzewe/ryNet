@@ -88,6 +88,7 @@ class SettingsActivity : ComponentActivity() {
             route == APPEARANCE -> AppearanceScreen(settings, onChange = ::change, onBack = ::finish)
 
             route == DIAG -> DiagScreen(settings, VpnState.load(this).status == Status.On, onChange = ::change, onBack = ::finish)
+            route == ABOUT -> AboutScreen(onBack = ::finish)
             route == PLUGINS -> PluginsScreen(onOpen = { open(PLUGIN + it) }, onBack = ::finish, incoming = remember { intent.data })
             route.startsWith(PLUGIN) -> PluginScreen(route.removePrefix(PLUGIN), onBack = ::finish)
         }
@@ -102,6 +103,7 @@ class SettingsActivity : ComponentActivity() {
         private const val SET = "set:"
         private const val EXTRA_SET_LINK = "set-link"
         private const val DIAG = "diag"
+        private const val ABOUT = "about"
         private const val APPEARANCE = "appearance"
         private const val PLUGINS = "plugins"
         private const val PLUGIN = "plugin:"
@@ -113,6 +115,8 @@ class SettingsActivity : ComponentActivity() {
         fun appearance(ctx: Context): Intent = intent(ctx, APPEARANCE)
 
         fun diag(ctx: Context): Intent = intent(ctx, DIAG)
+
+        fun about(ctx: Context): Intent = intent(ctx, ABOUT)
 
         fun plugins(ctx: Context): Intent = intent(ctx, PLUGINS)
 

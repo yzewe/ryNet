@@ -219,7 +219,7 @@ object Subscription {
 
     private fun hwidCleartext(ctx: Context) = IllegalStateException(ctx.getString(R.string.servers_sub_hwid_cleartext))
 
-    private fun fetch(ctx: Context, url: String, agent: String, network: android.net.Network? = null): Pair<SubInfo, String> {
+    private fun fetch(ctx: Context, url: String, agent: String, network: android.net.Network? = null, origin: String = url, hops: Int = 0): Pair<SubInfo, String> {
         val u = URL(url.trim())
         val conn = (network?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
         conn.connectTimeout = 15_000
@@ -236,6 +236,8 @@ object Subscription {
                 if (conn.getHeaderField("x-hwid-max-devices-reached") != null || (conn.getHeaderField("x-hwid-limit") != null && !needHwid && code != 200)) {
                     error(ctx.getString(R.string.servers_sub_device_limit))
                 }
+                val next = conn.getHeaderField("Location")?.takeIf { code in 300..399 && hops < 5 }?.let { runCatching { URL(u, it).toString() }.getOrNull() }
+                if (next != null) return@withDeadline fetch(ctx, next, agent, network, origin, hops + 1)
                 if (code != 200) throw HttpStatus(code, ctx.getString(R.string.servers_sub_http_status, code))
                 val text = readLimited(ctx, d.wrap(conn.inputStream), MAX_BODY).decodeToString()
                 val profiles = runCatching { parse(text) }.getOrElse { if (needHwid) throw hwidError() else throw it }
@@ -249,7 +251,7 @@ object Subscription {
                         hwid = if (needHwid) hwidError() else null
                     )
                 }
-                parseHeaders(url.trim(), conn, text) to text
+                parseHeaders(origin.trim(), conn, text) to text
             }
         } finally {
             conn.disconnect()

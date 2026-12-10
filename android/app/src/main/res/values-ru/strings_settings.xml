@@ -31,8 +31,8 @@
     <string name="settings_server_info_description">Описание</string>
     <string name="settings_server_info_protocol">Протокол</string>
     <string name="settings_grid_auto">Авто</string>
-    <string name="settings_grid_one">Один</string>
-    <string name="settings_grid_two">Два</string>
+    <string name="settings_grid_one">Одна</string>
+    <string name="settings_grid_two">Две</string>
     <string name="settings_grid_three">Три</string>
     <string name="settings_home_bg_dots">Точки</string>
     <string name="settings_home_bg_smooth">Гладкий</string>
@@ -63,7 +63,7 @@
     <string name="settings_sub_auto_update">Автообновление</string>
     <string name="settings_sub_auto_update_summary">Обновлять подписки в фоне</string>
     <string name="settings_sub_notices">Уведомления об обновлении</string>
-    <string name="settings_sub_notices_summary">Показывать число серверов после обновления</string>
+    <string name="settings_sub_notices_summary">Число серверов после обновления и ошибки автообновления</string>
     <string name="settings_sub_send_hwid">Отправлять HWID</string>
     <string name="settings_sub_send_hwid_summary">Передавать ID устройства для учёта лимита подключений</string>
     <string name="settings_sub_hwid_default">%1$s · по умолчанию</string>
@@ -328,4 +328,9 @@
     <string name="settings_preview_country_nl">Нидерланды</string>
     <string name="settings_preview_country_de">Германия</string>
     <string name="settings_preview_country_se">Швеция</string>
+    <string name="about_title">О приложении</string>
+    <string name="about_site">Сайт и документация</string>
+    <string name="about_channel">Канал обновлений</string>
+    <string name="about_source">Исходный код</string>
+    <string name="about_privacy">Политика конфиденциальности</string>
 </resources>

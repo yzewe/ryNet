@@ -63,7 +63,7 @@
     <string name="settings_sub_auto_update">Auto-update</string>
     <string name="settings_sub_auto_update_summary">Refresh subscriptions in the background</string>
     <string name="settings_sub_notices">Update notifications</string>
-    <string name="settings_sub_notices_summary">Show server count after an update</string>
+    <string name="settings_sub_notices_summary">Server count after an update and auto-update errors</string>
     <string name="settings_sub_send_hwid">Send HWID</string>
     <string name="settings_sub_send_hwid_summary">Send device ID to track connection limits</string>
     <string name="settings_sub_hwid_default">%1$s · default</string>
@@ -324,4 +324,9 @@
     <string name="settings_preview_country_nl">Netherlands</string>
     <string name="settings_preview_country_de">Germany</string>
     <string name="settings_preview_country_se">Sweden</string>
+    <string name="about_title">About</string>
+    <string name="about_site">Site and docs</string>
+    <string name="about_channel">Updates channel</string>
+    <string name="about_source">Source code</string>
+    <string name="about_privacy">Privacy policy</string>
 </resources>

@@ -189,7 +189,9 @@ fun OnboardingScreen(
                 Glyph.Settings,
                 stringResource(R.string.settings_title),
                 onSettings,
-                Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = 8.dp).focusProperties { down = fieldFocus }
+                Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = 8.dp).focusProperties { down = fieldFocus },
+                size = 48.dp,
+                raised = true
             )
         }
         androidx.compose.animation.AnimatedVisibility(

@@ -54,6 +54,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -84,7 +90,8 @@ class SubActions(
     val onCopyAll: (Sub) -> Unit,
     val onRemoveDead: (Sub) -> Unit,
     val onDelete: (Sub) -> Unit,
-    val onAddServer: () -> Unit
+    val onAddServer: () -> Unit,
+    val onReorder: (List<String>) -> Unit = {}
 )
 
 @Composable
@@ -115,6 +122,18 @@ fun ServersScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf<String?>(null) }
+    var arranging by remember { mutableStateOf(false) }
+    val order = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    fun arrange() {
+        order.clear()
+        order.addAll(subs.map { it.id })
+        arranging = true
+    }
+    fun arranged() {
+        if (order.toList() != subs.map { it.id }) actions.onReorder(order.toList())
+        arranging = false
+    }
+    BackHandler(arranging) { arranged() }
     val pick = remember { HoldPick() }
     val fabHide = remember { FabHide() }
     BackHandler(searching) {
@@ -141,7 +160,9 @@ fun ServersScreen(
     val nav = if (pane) Modifier else Modifier.navigationBarsPadding()
     Box(Modifier.fillMaxSize().then(if (pane) Modifier.clip(MaterialTheme.shapes.extraLarge) else Modifier).background(c.page)) {
         Column(Modifier.fillMaxSize()) {
-            SearchBar(
+            if (arranging) {
+                ArrangeBar(pane, ::arranged)
+            } else SearchBar(
                 searching, query, refreshing.isNotEmpty(), remote > 0, pane, onBack, onRefreshAll,
                 onQuery = { query = it },
                 onOpen = { searching = true },
@@ -162,7 +183,9 @@ fun ServersScreen(
                     modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 12.dp)
                 )
             }
-            LazyRow(
+            if (arranging) {
+                ArrangeRow(subs, order)
+            } else LazyRow(
                 state = chips,
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -183,7 +206,7 @@ fun ServersScreen(
                             loading = x.id in refreshing && menu != x.id,
                             onLongClick = { menu = x.id }
                         ) { if (i == pager.currentPage) menu = x.id else scope.launch { pager.animateScrollToPage(i) } }
-                        SubMenu(pick, x, menu == x.id, servers[x.id], x.id in refreshing, actions) { menu = null }
+                        SubMenu(pick, x, menu == x.id, servers[x.id], x.id in refreshing, actions, onArrange = if (subs.size > 1) ::arrange else null) { menu = null }
                     }
                 }
                 item(key = "add") { SubChip(stringResource(R.string.servers_add), false, icon = Glyph.Add, onClick = onAdd) }
@@ -201,6 +224,7 @@ fun ServersScreen(
                 }
             }
         }
+        Scrim(menu != null)
         if (current != null) {
             PingFab(
                 ping,
@@ -270,7 +294,7 @@ private fun SubChip(
 }
 
 @Composable
-private fun SubMenu(pick: HoldPick, sub: Sub, open: Boolean, servers: Int?, loading: Boolean, actions: SubActions, close: () -> Unit) {
+private fun SubMenu(pick: HoldPick, sub: Sub, open: Boolean, servers: Int?, loading: Boolean, actions: SubActions, onArrange: (() -> Unit)?, close: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val res = LocalResources.current
@@ -312,6 +336,14 @@ private fun SubMenu(pick: HoldPick, sub: Sub, open: Boolean, servers: Int?, load
                 Act(Glyph.Edit, stringResource(R.string.servers_edit)) {
                     close()
                     actions.onEdit(sub)
+                }
+            )
+        }
+        onArrange?.let { go ->
+            add(
+                Act(Glyph.Swap, stringResource(R.string.servers_reorder)) {
+                    close()
+                    go()
                 }
             )
         }
@@ -480,7 +512,7 @@ private fun SearchBar(
             val full = maxWidth
             val side = 48.dp
             val width = (48.dp + (full - 48.dp) * k).coerceIn(minOf(48.dp, full), full.coerceAtLeast(0.dp))
-            val bg = androidx.compose.ui.graphics.lerp(c.card, c.inner, fx)
+            val bg = c.card
             Row(
                 Modifier
                     .width(width)
@@ -521,6 +553,114 @@ private fun SearchBar(
                     LoadingIndicator(Modifier.size(40.dp), color = c.primary)
                 } else {
                     CircleIconButton(Glyph.Refresh, stringResource(R.string.servers_update_all), onRefreshAll, size = 48.dp, raised = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArrangeBar(pane: Boolean, onDone: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val view = LocalView.current
+    Row(
+        Modifier.fillMaxWidth().then(if (pane) Modifier else Modifier.statusBarsPadding()).padding(horizontal = 16.dp, vertical = 8.dp).height(56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.End
+    ) {
+        androidx.compose.material3.Button(
+            onClick = {
+                view.haptic(Haptic.Confirm)
+                onDone()
+            },
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = c.primary, contentColor = c.onPrimary),
+            modifier = Modifier.height(48.dp).shadow(6.dp, CircleShape, ambientColor = RaisedShade, spotColor = RaisedShade)
+        ) {
+            Icon(Glyph.Check, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.servers_done), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun ArrangeRow(subs: List<Sub>, order: androidx.compose.runtime.snapshots.SnapshotStateList<String>) {
+    val c = MaterialTheme.colorScheme
+    val view = LocalView.current
+    val widths = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
+    var dragged by remember { mutableStateOf<String?>(null) }
+    var dx by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.toPx() }
+    val wobble = androidx.compose.animation.core.rememberInfiniteTransition(label = "arrange")
+    val tilt by wobble.animateFloat(
+        -1f,
+        1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(240, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "tilt"
+    )
+    Row(
+        Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        order.forEachIndexed { idx, id ->
+            val sub = subs.firstOrNull { it.id == id } ?: return@forEachIndexed
+            androidx.compose.runtime.key(id) {
+                val me = dragged == id
+                val lift by androidx.compose.animation.core.animateFloatAsState(if (me) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "lift")
+                Row(
+                    Modifier
+                        .onSizeChanged { widths[id] = it.width }
+                        .zIndex(if (me) 1f else 0f)
+                        .graphicsLayer {
+                            translationX = if (me) dx else 0f
+                            rotationZ = (1f - lift) * tilt * if (idx % 2 == 0) 1.2f else -1.2f
+                            scaleX = 1f + 0.06f * lift
+                            scaleY = 1f + 0.06f * lift
+                        }
+                        .heightIn(min = 36.dp)
+                        .shadow(6.dp * lift, androidx.compose.foundation.shape.RoundedCornerShape(10.dp), ambientColor = RaisedShade, spotColor = RaisedShade)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                        .background(if (me) c.primary else c.card)
+                        .pointerInput(id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    dragged = id
+                                    dx = 0f
+                                    view.haptic(Haptic.LongPress)
+                                },
+                                onDragEnd = {
+                                    dragged = null
+                                    dx = 0f
+                                },
+                                onDragCancel = {
+                                    dragged = null
+                                    dx = 0f
+                                }
+                            ) { change, amount ->
+                                change.consume()
+                                dx += amount.x
+                                val i = order.indexOf(id)
+                                if (dx > 0f && i < order.lastIndex) {
+                                    val w = (widths[order[i + 1]] ?: 0) + gap
+                                    if (dx > w / 2f) {
+                                        order.add(i + 1, order.removeAt(i))
+                                        dx -= w
+                                        view.haptic(Haptic.Segment)
+                                    }
+                                } else if (dx < 0f && i > 0) {
+                                    val w = (widths[order[i - 1]] ?: 0) + gap
+                                    if (-dx > w / 2f) {
+                                        order.add(i - 1, order.removeAt(i))
+                                        dx += w
+                                        view.haptic(Haptic.Segment)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(subTitle(sub), color = if (me) c.onPrimary else c.onSurfaceVariant, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

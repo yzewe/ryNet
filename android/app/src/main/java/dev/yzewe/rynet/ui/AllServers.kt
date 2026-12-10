@@ -158,6 +158,6 @@ private fun AutoTile(active: Boolean, pick: AllEntry?, onClick: () -> Unit) {
                 )
             }
         }
-        pick?.ping?.takeIf { it >= 0 }?.let { PingText(it, MaterialTheme.typography.labelLargeEmphasized, short = true) }
+        pick?.ping?.takeIf { it >= 0 }?.let { PingText(it, MaterialTheme.typography.labelLargeEmphasized) }
     }
 }

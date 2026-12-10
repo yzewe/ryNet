@@ -99,6 +99,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -213,7 +214,7 @@ internal fun ServerTile(
                     LoadingIndicator(Modifier.size(if (wide) 22.dp else 20.dp), color = if (selected) content else MaterialTheme.colorScheme.primary)
                 } else if (p.supported && ping != null) {
                     Spacer(Modifier.width(6.dp))
-                    PingText(ping, if (wide) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelMediumEmphasized, short = true)
+                    PingText(ping, if (wide) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelMediumEmphasized)
                 }
             }
         }
@@ -287,10 +288,10 @@ fun PingFab(progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier
         modifier = modifier.graphicsLayer {
             translationY = away * (side + 32.dp).toPx()
             alpha = 1f - away
-        }.size(side),
+        }.size(side).shadow(6.dp, shape, ambientColor = RaisedShade, spotColor = RaisedShade),
         shape = shape,
-        color = c.primaryContainer,
-        contentColor = c.onPrimaryContainer
+        color = c.tertiaryContainer,
+        contentColor = c.onTertiaryContainer
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (ring > 0.01f) {
@@ -301,8 +302,8 @@ fun PingFab(progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier
                         scaleY = ring
                         alpha = ring
                     },
-                    color = c.onPrimaryContainer,
-                    trackColor = c.onPrimaryContainer.copy(alpha = 0.18f)
+                    color = c.onTertiaryContainer,
+                    trackColor = c.onTertiaryContainer.copy(alpha = 0.18f)
                 )
             }
             val pop = MaterialTheme.motionScheme.fastSpatialSpec<Float>()

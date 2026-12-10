@@ -100,19 +100,6 @@ fun SpeedScreen(profile: Profile?, onStart: () -> Unit, onCancel: () -> Unit, on
     PageScaffold(
         stringResource(R.string.speed_title),
         onBack,
-        actions = {
-            if (history.isNotEmpty() && !run.running) {
-                CircleIconButton(
-                    Glyph.Delete,
-                    stringResource(R.string.speed_clear_history),
-                    { confirmClear = true },
-                    size = 48.dp,
-                    raised = true,
-                    container = MaterialTheme.colorScheme.card,
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
     ) {
         item(key = "speed") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,16 +111,16 @@ fun SpeedScreen(profile: Profile?, onStart: () -> Unit, onCancel: () -> Unit, on
                     val big = 28.dp
                     val small = 8.dp
                     Tile(
-                        stringResource(R.string.speed_ping), Glyph.Pulse, MaterialShapes.Cookie4Sided, run.ping?.let { "${it.toInt()}" }, stringResource(R.string.speed_ms),
+                        stringResource(R.string.speed_ping), Glyph.Pulse, MaterialShapes.Circle, run.ping?.let { "${it.toInt()}" }, stringResource(R.string.speed_ms),
                         run.jitter?.let { stringResource(R.string.speed_jitter, it.toInt()) }, run.phase == SpeedRun.Phase.Ping,
                         RoundedCornerShape(topStart = big, bottomStart = big, topEnd = small, bottomEnd = small), Modifier.weight(1f)
                     )
                     Tile(
-                        stringResource(R.string.speed_download), Glyph.Down, MaterialShapes.Cookie9Sided, run.download?.let(::mbps), stringResource(R.string.speed_mbps), null,
+                        stringResource(R.string.speed_download), Glyph.Down, MaterialShapes.Circle, run.download?.let(::mbps), stringResource(R.string.speed_mbps), null,
                         run.phase == SpeedRun.Phase.Download, RoundedCornerShape(small), Modifier.weight(1f)
                     )
                     Tile(
-                        stringResource(R.string.speed_upload), Glyph.Up, MaterialShapes.Sunny, run.upload?.let(::mbps), stringResource(R.string.speed_mbps), null,
+                        stringResource(R.string.speed_upload), Glyph.Up, MaterialShapes.Circle, run.upload?.let(::mbps), stringResource(R.string.speed_mbps), null,
                         run.phase == SpeedRun.Phase.Upload,
                         RoundedCornerShape(topStart = small, bottomStart = small, topEnd = big, bottomEnd = big), Modifier.weight(1f)
                     )
@@ -143,7 +130,12 @@ fun SpeedScreen(profile: Profile?, onStart: () -> Unit, onCancel: () -> Unit, on
                 }
                 if (history.isNotEmpty()) {
                     Column {
-                        Header(stringResource(R.string.speed_history))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { Header(stringResource(R.string.speed_history)) }
+                            androidx.compose.material3.TextButton(onClick = { confirmClear = true }, enabled = !run.running) {
+                                Text(stringResource(R.string.speed_clear), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(Segments.Gap)) {
                             history.forEachIndexed { i, h -> HistoryRow(h, Segments.shape(i, history.size)) }
                         }

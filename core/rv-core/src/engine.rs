@@ -152,6 +152,7 @@ pub struct Options {
     pub on_failing: Option<Failing>,
     pub dns: Vec<String>,
     pub background: bool,
+    pub proxy_hosts: Vec<String>,
 }
 
 pub type Owner = std::sync::Arc<dyn Fn(bool, SocketAddr, SocketAddr) -> Option<String> + Send + Sync>;
@@ -539,7 +540,13 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let rules: Vec<Value> = user.rules.into_iter().chain(lan).chain(sub_rules).collect();
+        let forced: Vec<Value> = if opts.routing == RoutingMode::Direct || opts.proxy_hosts.is_empty() {
+            Vec::new()
+        } else {
+            let hosts: Vec<String> = opts.proxy_hosts.iter().map(|h| format!("full:{h}")).collect();
+            vec![serde_json::json!({ "type": "field", "domain": hosts, "outboundTag": proxy_tag })]
+        };
+        let rules: Vec<Value> = forced.into_iter().chain(user.rules).chain(lan).chain(sub_rules).collect();
         if let Some(obj) = routing.as_object_mut() {
             obj.insert("rules".into(), Value::Array(rules));
         }
@@ -2853,6 +2860,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap()
     }
@@ -2872,6 +2880,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap();
         let dst: SocketAddr = "1.1.1.1:53".parse().unwrap();
@@ -3262,6 +3271,27 @@ mod tests {
     }
 
     #[test]
+    fn proxy_hosts_beat_direct_rules() {
+        let opts = Options {
+            user_rules: "DOMAIN-SUFFIX,ipwho.is,DIRECT".into(),
+            routing: RoutingMode::Global,
+            proxy_hosts: vec!["ipwho.is".into()],
+            ..Options::default()
+        };
+        let e = Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap();
+        let route = |domain| {
+            e.route_tagged(&RouteCtx { domain: Some(domain), ip: None, port: 443, network: Network::Tcp, protocol: None, inbound_tag: None, process: None }).0
+        };
+        assert!(matches!(route("ipwho.is"), Out::Proxy(_)));
+        let direct = Options { routing: RoutingMode::Direct, proxy_hosts: vec!["ipwho.is".into()], ..Options::default() };
+        let d = Engine::new(&profile(), &GeoData::default(), None, &direct).unwrap();
+        assert!(matches!(
+            d.route_tagged(&RouteCtx { domain: Some("ipwho.is"), ip: None, port: 443, network: Network::Tcp, protocol: None, inbound_tag: None, process: None }).0,
+            Out::Direct
+        ));
+    }
+
+    #[test]
     fn direct_mode_sends_only_own_rules_through_the_proxy() {
         let opts = Options { user_rules: "DOMAIN-SUFFIX,youtube.com,PROXY".into(), routing: RoutingMode::Direct, ..Options::default() };
         let e = Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap();
@@ -3311,6 +3341,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let own = Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap();
         assert_ne!(own.route_tagged(&ctx).1.last.as_deref(), Some(SMART_DIRECT));
@@ -3384,6 +3415,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         let ctx =
@@ -3416,6 +3448,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         let ctx = |port| RouteCtx {
@@ -3466,6 +3499,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         let ctx = |port| RouteCtx {
@@ -3508,6 +3542,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         assert_eq!(e.udp_route(None, "8.8.8.8:443".parse().unwrap()), None);
@@ -3585,6 +3620,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         let DnsTarget::Reply(r) = e.dns_route(&query_for("example.com", 65)) else { panic!() };
@@ -3612,6 +3648,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         let (mut app, local) = tokio::io::duplex(4096);
@@ -3643,6 +3680,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         let DnsHop::Stream(i) = first(e.dns_route(&crate::dns::query_for("ya.ru", crate::dns::TYPE_A))) else { panic!() };
@@ -3930,6 +3968,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         assert_eq!(labels(&e, "ya.ru"), ["77.88.8.8:53"]);
@@ -3958,6 +3997,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         assert!(matches!(e.dns_route(&query_for("bad", TYPE_A)), DnsTarget::Lookup(name) if name == "other.name"));
@@ -4366,6 +4406,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap();
         assert!(!e.is_fake(ip));
@@ -4414,6 +4455,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap();
         let DnsTarget::Reply(r) = e.dns_route(&query_for("firestore.googleapis.com", TYPE_A)) else { panic!("no fake address") };
@@ -4447,6 +4489,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap();
         assert!(matches!(e.dns_route(&query_for("x.local.test", TYPE_AAAA)), DnsTarget::Servers(_)));
@@ -4473,6 +4516,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&profile(), &GeoData::default(), None, &opts).unwrap();
         let DnsTarget::Reply(r) = e.dns_route(&query_for("proxied.test", TYPE_A)) else { panic!() };
@@ -4500,6 +4544,7 @@ mod tests {
             on_failing: None,
             dns: Vec::new(),
             background: false,
+            proxy_hosts: Vec::new(),
         };
         let e = Engine::new(&p, &GeoData::default(), None, &opts).unwrap();
         assert!(matches!(e.dns_route(&query_for("a.games.test", TYPE_A)), DnsTarget::Reply(_)));

@@ -140,6 +140,7 @@ fn prepare(
         on_failing: None,
         dns: Vec::new(),
         background: false,
+        proxy_hosts: Vec::new(),
     };
     if rv_core::engine::tunnel_dns(&mut profile_owned, &opts, &[]) {
         tracing::info!(target: "rv::core", "dns: none set, names go to {} through the tunnel, local ones to the system resolver", rv_core::engine::TUNNEL_DNS);

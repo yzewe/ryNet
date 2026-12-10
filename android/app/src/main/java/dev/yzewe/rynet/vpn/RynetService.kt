@@ -36,6 +36,7 @@ import dev.yzewe.rynet.data.CoreProc
 import dev.yzewe.rynet.data.CoreStats
 import dev.yzewe.rynet.data.Countries
 import dev.yzewe.rynet.data.Diag
+import dev.yzewe.rynet.data.ExitIp
 import dev.yzewe.rynet.data.Geo
 import dev.yzewe.rynet.data.GeoDat
 import dev.yzewe.rynet.data.Local
@@ -584,6 +585,7 @@ class RynetService : VpnService() {
         .put("statsPath", CoreStats.file(this).path)
         .put("systemDns", systemDns(null))
         .put("dns", org.json.JSONArray(settings.dnsFor(sel)))
+        .put("proxyHosts", org.json.JSONArray(listOfNotNull(runCatching { java.net.URL(settings.ipUrl.trim().ifEmpty { ExitIp.DEFAULT_URL }).host }.getOrNull()?.takeIf { it.isNotBlank() && !ExitIp.isIp(it) })))
         .toString()
 
     internal fun underlying(): Network? {

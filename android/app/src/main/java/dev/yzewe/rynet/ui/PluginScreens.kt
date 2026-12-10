@@ -45,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -206,6 +207,8 @@ fun PluginsScreen(onOpen: (String) -> Unit, onBack: () -> Unit, incoming: androi
                     },
                     icon = { Icon(Glyph.Add, null) },
                     text = { Text(stringResource(R.string.plugins_install_plugin)) },
+                    modifier = Modifier.shadow(6.dp, androidx.compose.foundation.shape.RoundedCornerShape(16.dp), ambientColor = RaisedShade, spotColor = RaisedShade),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)

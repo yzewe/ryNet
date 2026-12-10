@@ -175,7 +175,7 @@ fun PageTopBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 14.dp).weight(1f).then(titleModifier).graphicsLayer { alpha = titleAlpha?.invoke() ?: shown }
         )
-        actions()
+        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
     }
 }
 

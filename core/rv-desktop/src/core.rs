@@ -319,6 +319,7 @@ fn connection_options(options: &Value, use_tun: bool) -> Result<Options, String>
             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
             .unwrap_or_default(),
         background: false,
+        proxy_hosts: Vec::new(),
     })
 }
 
