@@ -52,7 +52,6 @@ import dev.yzewe.rynet.data.SpeedTest
 import dev.yzewe.rynet.data.Status
 import dev.yzewe.rynet.data.Store
 import dev.yzewe.rynet.data.Subs
-import dev.yzewe.rynet.data.Subscription
 import dev.yzewe.rynet.data.TunRoutes
 import dev.yzewe.rynet.data.Tune
 import dev.yzewe.rynet.data.VpnState
@@ -80,7 +79,7 @@ internal fun RynetService.ping(sub: String, startId: Int, only: String? = null, 
     Thread({
         val parsed = runCatching {
             val config = Subs.body(this, sub) ?: error(getString(R.string.vpn_no_subscription))
-            val all = Subscription.parse(config).let { if (Subs.split(this, sub)) Subscription.split(it) else it }
+            val all = Subs.profiles(this, sub)
             val targets = when {
                 names != null -> all.filter { it.remarks in names }
                 only == null -> all
