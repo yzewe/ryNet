@@ -419,12 +419,55 @@ const DIRECT_NETS_MAX: usize = 64;
 
 fn direct_nets(e: &Engine) -> Vec<(IpAddr, u8)> {
     let own = (IpAddr::V4(tun::V4.0), 30);
-    let mut nets: Vec<(IpAddr, u8)> = e.direct_nets().iter().copied().filter(|&n| !overlaps(n, own)).collect();
+    // Серверы идут первыми: их нельзя терять при обрезке по DIRECT_NETS_MAX.
+    let mut nets: Vec<(IpAddr, u8)> = Vec::new();
+    for n in server_nets(e) {
+        if !overlaps(n, own) && !nets.contains(&n) {
+            nets.push(n);
+        }
+    }
+    for &n in e.direct_nets() {
+        if !overlaps(n, own) && !nets.contains(&n) {
+            nets.push(n);
+        }
+    }
     if nets.len() > DIRECT_NETS_MAX {
         tracing::warn!(target: "rv::core", "tun: {} direct nets, only the first {DIRECT_NETS_MAX} bypass the tunnel", nets.len());
         nets.truncate(DIRECT_NETS_MAX);
     }
     nets
+}
+
+/// Подсети серверов профиля. Без них клиент заворачивает собственное
+/// соединение к серверу в свой же туннель, и всё подключение умирает.
+fn server_nets(e: &Engine) -> Vec<(IpAddr, u8)> {
+    use std::net::ToSocketAddrs;
+    let mut out: Vec<(IpAddr, u8)> = Vec::new();
+    for (host, port) in e.proxy_servers() {
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            let n = match ip {
+                IpAddr::V4(a) => (IpAddr::V4(a), 32),
+                IpAddr::V6(a) => (IpAddr::V6(a), 128),
+            };
+            if !out.contains(&n) {
+                out.push(n);
+            }
+            continue;
+        }
+        let trimmed = host.trim_start_matches('[').trim_end_matches(']');
+        let Ok(addrs) = (trimmed, port).to_socket_addrs() else { continue };
+        for a in addrs {
+            let n = match a.ip() {
+                // /24: провайдеры крутят адреса внутри своей подсети
+                IpAddr::V4(a) => (IpAddr::V4(std::net::Ipv4Addr::from(u32::from(a) & 0xFFFF_FF00)), 24),
+                IpAddr::V6(a) => (IpAddr::V6(a), 128),
+            };
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    }
+    out
 }
 
 pub fn overlaps((a, la): (IpAddr, u8), (b, lb): (IpAddr, u8)) -> bool {
@@ -624,12 +667,14 @@ mod tests {
         let e = Engine::new(&profile(), &Default::default(), None, &o).unwrap();
         let nets = super::direct_nets(&e);
         assert_eq!(nets.len(), super::DIRECT_NETS_MAX);
-        assert_eq!(nets[0], ("fd7a:115c:a1e0::".parse().unwrap(), 48));
-        assert_eq!(nets[1], ("100.64.0.0".parse().unwrap(), 16));
+        // сервер профиля идёт первым: его нельзя терять при обрезке
+        assert_eq!(nets[0], ("192.0.2.1".parse().unwrap(), 32));
+        assert_eq!(nets[1], ("fd7a:115c:a1e0::".parse().unwrap(), 48));
+        assert_eq!(nets[2], ("100.64.0.0".parse().unwrap(), 16));
         assert!(
-            super::covers(("100.64.0.0".parse().unwrap(), 10), nets[1]) && !super::covers(nets[1], ("100.64.0.0".parse().unwrap(), 10))
+            super::covers(("100.64.0.0".parse().unwrap(), 10), nets[2]) && !super::covers(nets[2], ("100.64.0.0".parse().unwrap(), 10))
         );
-        assert!(super::overlaps(nets[1], ("100.0.0.0".parse().unwrap(), 8)) && !super::overlaps(nets[0], nets[1]));
+        assert!(super::overlaps(nets[2], ("100.0.0.0".parse().unwrap(), 8)) && !super::overlaps(nets[1], nets[2]));
     }
 
     #[test]

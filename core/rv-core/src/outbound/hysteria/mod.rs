@@ -148,6 +148,12 @@ impl Drop for Lease {
 }
 
 impl Client {
+    /// Адрес сервера: десктопу он нужен, чтобы не заворачивать собственное
+    /// соединение клиента в его же туннель.
+    pub fn server(&self) -> (&str, u16) {
+        (&self.address, self.port)
+    }
+
     pub fn new(ob: &Outbound, h: &rv_config::Hysteria2, protect: Option<Protect>) -> Result<Rc<Self>, Error> {
         let Security::Tls(tls) = &ob.stream.security else {
             return Err(Error::Config("hysteria2 requires tls".into()));
