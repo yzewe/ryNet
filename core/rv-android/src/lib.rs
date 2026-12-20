@@ -208,7 +208,6 @@ fn start_inner(
             tracing::info!(target: "rv::core", "routing {}", engine.routing_summary);
             let system_dns = opts.system_dns.clone();
             drop(geo);
-            drop(profile_owned);
             drop(opts);
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -227,6 +226,12 @@ fn start_inner(
                 let e = engine.clone();
                 local.spawn_local(e.watch_balancers());
             }
+            #[cfg(feature = "plugins")]
+            let probes = {
+                let _guard = local.enter();
+                engine.live_probes(&profile_owned)
+            };
+            drop(profile_owned);
             let eh = Rc::new(EngineHandler::new(engine).with_system_dns(system_dns));
             {
                 let h = eh.clone();
@@ -241,6 +246,8 @@ fn start_inner(
             {
                 let h = eh.clone();
                 local.spawn_local(async move {
+                    #[cfg(feature = "plugins")]
+                    let mut _probes = probes;
                     while let Some(Reconf { prepared: p, reply }) = reconf_rx.recv().await {
                         let r = Engine::new(&p.profile, &p.geo, Some(protect.clone()), &p.opts).map(|e| {
                             for w in &e.warnings {
@@ -256,6 +263,10 @@ fn start_inner(
                             if e.has_balancers() {
                                 let b = e.clone();
                                 tokio::task::spawn_local(b.watch_balancers());
+                            }
+                            #[cfg(feature = "plugins")]
+                            {
+                                _probes = e.live_probes(&p.profile);
                             }
                             h.swap(e);
                         });

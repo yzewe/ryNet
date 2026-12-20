@@ -95,6 +95,14 @@ impl Engine {
         self.user_router.explicit_nets(|tag| !matches!(self.outs.get(tag), Some(Out::Direct)))
     }
 
+    #[cfg(feature = "plugins")]
+    pub fn live_probes(&self, profile: &rv_config::Profile) -> crate::ping::LiveProbes {
+        crate::ping::LiveProbes::bind(profile, |tag| match self.outs.get(tag) {
+            Some(Out::Proxy(proxy)) => Some(proxy.clone()),
+            _ => None,
+        })
+    }
+
     pub fn default_proxy(&self) -> Option<Rc<Proxy>> {
         match &self.default {
             Out::Proxy(p) => Some(p.clone()),

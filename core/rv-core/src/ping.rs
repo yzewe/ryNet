@@ -1,5 +1,9 @@
 mod batch;
+#[cfg(feature = "plugins")]
+mod live;
 pub use batch::{Batch, prepare};
+#[cfg(feature = "plugins")]
+pub use live::LiveProbes;
 
 use std::time::{Duration, Instant};
 
@@ -191,6 +195,12 @@ async fn ping_outbound(
     };
     let mut start = Instant::now();
     let run = async {
+        #[cfg(feature = "plugins")]
+        if matches!(mode, Mode::Proxy | Mode::ProxyWarm)
+            && let Some(result) = live::check(profile, ob, mode, url).await
+        {
+            return result;
+        }
         match mode {
             Mode::Icmp => {
                 let (address, _) = ob.kind.server().ok_or_else(|| Error::Unsupported("no server".into()))?;

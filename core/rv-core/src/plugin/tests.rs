@@ -216,6 +216,51 @@ fn memory_is_capped_by_the_permission() {
 }
 
 #[test]
+fn tunnel_ping_reuses_the_running_instance() {
+    use crate::engine::Engine;
+    use crate::ping::{Mode, ping_with};
+    use std::time::Duration;
+
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let plugin = install_wat(
+        &format!(
+            r#"{EXPORTS} (func (export "rn_init") (result i32) i32.const 0) (func (export "rn_event") (param i32 i32 i32) (result i32) i32.const 0)"#
+        ),
+        json!({ "kind": "tunnel" }),
+    );
+    let server = |port| profile("watproto", json!({ "address": "203.0.113.1", "port": port }));
+    let probe = |p, mode| {
+        tokio::task::spawn_blocking(move || {
+            run(async {
+                let err = ping_with(&p, mode, None, Duration::from_millis(100)).await.unwrap_err();
+                assert!(matches!(err, crate::Error::Io(ref e) if e.kind() == std::io::ErrorKind::TimedOut), "{err}");
+            })
+        })
+    };
+    run(async {
+        let p = server(443);
+        let engine = Engine::new(&p, &Default::default(), None, &Default::default()).unwrap();
+        let proxy = engine.default_proxy().unwrap();
+        let Proxy::Plugin(out) = proxy.as_ref() else { panic!() };
+        let _instance = out.instance_for_tun().unwrap();
+        let starts = || plugin.diag.starts.load(Relaxed);
+        let initial = starts();
+        let first = engine.live_probes(&p);
+        probe(p.clone(), Mode::Proxy).await.unwrap();
+        assert_eq!(starts(), initial);
+        let second = engine.live_probes(&p);
+        drop(first);
+        probe(p.clone(), Mode::ProxyWarm).await.unwrap();
+        assert_eq!(starts(), initial);
+        probe(server(444), Mode::Proxy).await.unwrap();
+        assert_eq!(starts(), initial + 1);
+        drop(second);
+        probe(p, Mode::Proxy).await.unwrap();
+        assert_eq!(starts(), initial + 2);
+    });
+}
+
+#[test]
 fn protocols_need_an_enabled_plugin() {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     install_wat(
