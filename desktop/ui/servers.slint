@@ -1,0 +1,167 @@
+import { Theme, L, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Strip } from "types.slint";
+import { S, Pop } from "state.slint";
+import { T, Icon, Glyph, Btn, IconBtn, Seg, Chip, ChipBar, Input, Press, Spinner, Tip, Enter, Rail, Card } from "kit.slint";
+import { CellView } from "home.slint";
+import { ListView } from "std-widgets.slint";
+
+component StripView inherits VerticalLayout {
+    in property <Strip> s;
+    in property <int> cols;
+    in property <length> room;
+    property <length> gap: Theme.fluent ? (root.cols > 1 ? 6px : 0px) : 8px;
+    if root.s.kind == "head": VerticalLayout {
+        padding-left: Theme.fluent ? 14px : 6px;
+        padding-top: Theme.fluent ? 14px : 12px;
+        padding-bottom: 8px;
+        spacing: 2px;
+        T { text: root.s.title; font-size: 12px; font-weight: 600; color: Theme.text2; }
+        if root.s.note != "": T { text: root.s.note; font-size: 12px; color: Theme.text3; }
+    }
+    if root.s.kind == "note": VerticalLayout {
+        padding-top: 6px;
+        padding-bottom: 6px;
+        Rectangle {
+            border-radius: Theme.fluent ? Theme.radius : 14px;
+            background: Theme.card;
+            VerticalLayout { padding: 12px; T { text: root.s.note; color: Theme.text2; wrap: word-wrap; overflow: clip; } }
+        }
+    }
+    if root.s.kind == "tail": Rectangle { height: 60px; }
+    if root.s.kind == "cells" || root.s.kind == "auto": HorizontalLayout {
+        height: Theme.fluent ? (S.wide-cells ? 56px : 48px) : S.wide-cells ? 66px : 58px;
+        for c in root.s.cells: Rectangle {
+            width: (root.room + root.gap) / root.cols;
+            if !Theme.fluent && !c.on: Card { x: 0px; y: 0px; width: parent.width - root.gap; height: parent.height - 6px; border-radius: 14px; }
+            CellView {
+                x: 0px;
+                y: 0px;
+                width: parent.width - root.gap;
+                height: parent.height - (Theme.fluent ? 2px : 6px);
+                border-radius: Theme.fluent ? Theme.radius : 14px;
+                ring: self.border-radius;
+                c: c;
+                icon: root.s.kind == "auto" ? Icons.autorenew : "";
+                clicked => { S.act("srv:pick", c.id); }
+                asked(x, y) => { S.ask("server:" + c.id, self.absolute-position.x + x, self.absolute-position.y + y); }
+            }
+        }
+    }
+}
+
+export component Servers inherits Rectangle {
+    in property <bool> panel;
+    in property <bool> compact;
+    property <length> pad: root.panel ? 14px : root.compact ? 16px : 24px;
+    property <length> side: Theme.fluent ? root.pad - 6px : root.pad;
+    property <int> cols: max(1, floor((wheel.width - 2 * root.side + 8px) / (S.wide-cells ? 428px : 248px)));
+    property <int> stamp: S.stamp;
+    property <bool> dim;
+    changed stamp => { root.dim = true; }
+    Timer { interval: 1ms; running: root.dim; triggered => { root.dim = false; } }
+    changed cols => { S.act("srv:cols", root.cols); }
+    property <length> acc;
+    property <int> tab: S.tab;
+    property <int> last: S.tab;
+    property <int> way: 1;
+    property <bool> new: true;
+    Timer { interval: 50ms; running: root.new; triggered => { root.new = false; } }
+    init => { root.last = S.tab; S.act("srv:cols", root.cols); }
+    changed tab => { root.way = root.tab < root.last ? -1 : 1; root.last = root.tab; }
+    property <bool> spent;
+
+    Timer { interval: 250ms; running: root.spent; triggered => { root.spent = false; root.acc = 0px; } }
+
+    head := Rectangle {
+        x: root.pad;
+        y: root.panel ? (Theme.fluent ? 10px : 12px) : 18px;
+        width: parent.width - 2 * root.pad;
+        height: 34px;
+        HorizontalLayout {
+            spacing: 4px;
+            if !root.panel && (S.picking || !root.compact): IconBtn { y: 1px; icon: S.picking ? Icons.close : Icons.arrow-back; tip: S.picking ? L.t("Закрыть", "Close") : L.t("Назад", "Back"); clicked => { S.act("nav:home", ""); } }
+            T { text: S.list-title; font-size: root.panel ? 18px : Theme.big; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+            if !S.picking && root.width > 620px: VerticalLayout { alignment: center; Seg { opts: [{ text: L.t("Как есть", "Default") }, { text: L.t("Пинг", "Ping") }, { text: L.t("А–Я", "A–Z") }]; at: S.sort; picked(i) => { S.act("srv:sort", i); } } }
+            if !S.picking && root.width <= 620px: sorter := IconBtn { icon: Icons.sort; tip: L.t("Сортировка", "Sort"); clicked => { S.ask("sort:", self.absolute-position.x + self.width, self.absolute-position.y + self.height + 4px); } }
+            if !S.picking: IconBtn { icon: Icons.refresh; tip: L.t("Обновить подписки", "Update subscriptions"); enabled: !S.busy; clicked => { S.act("srv:refresh", ""); } }
+        }
+    }
+    search := Input {
+        x: root.pad;
+        y: head.y + head.height + 8px;
+        width: parent.width - 2 * root.pad;
+        icon: Icons.search;
+        clear: true;
+        hint: L.t("Поиск: страна или протокол", "Search: country or protocol");
+        value: S.query;
+        edited(t) => { S.query = t; S.act("srv:query", t); }
+    }
+    tabs := ChipBar {
+        x: root.pad;
+        y: search.y + search.height + 10px;
+        width: parent.width - 2 * root.pad;
+        if !S.picking: Chip { tab: true; text: L.t("Все серверы", "All servers"); on: S.all; clicked => { S.act("srv:all", ""); } }
+        for s in S.subs: Chip {
+            tab: true;
+            secondary: true;
+            text: s.text;
+            on: s.on;
+            clicked => {
+                if (s.on && !S.picking) { S.ask("sub:" + s.id, self.absolute-position.x, self.absolute-position.y + self.height + 4px); }
+                else { S.act("srv:sub", s.id); }
+            }
+            asked(x, y) => { if (!S.picking) { S.ask("sub:" + s.id, self.absolute-position.x, self.absolute-position.y + self.height + 4px); } }
+        }
+        if !S.picking: Chip { tab: true; icon: Icons.add; label: L.t("Добавить подписку", "Add subscription"); clicked => { S.act("srv:add", ""); } }
+    }
+    wheel := TouchArea {
+        x: 0px;
+        y: tabs.y + tabs.height + 6px;
+        width: parent.width;
+        height: parent.height - self.y;
+        scroll-event(e) => {
+            if (abs(e.delta-x / 1px) <= abs(e.delta-y / 1px)) { return reject; }
+            if (!root.spent) {
+                root.acc += e.delta-x;
+                if (abs(root.acc / 1px) >= 100) { root.spent = true; S.act("srv:flip", root.acc < 0px ? "1" : "-1"); }
+            }
+            accept
+        }
+        for k in [S.tab]: Enter {
+            x: root.side - 6px;
+            y: 0px;
+            width: parent.width - self.x - 3px;
+            height: parent.height;
+            still: root.new;
+            dx: root.way * 32px;
+            list := ListView {
+                width: 100%;
+                height: 100%;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: Theme.fluent ? as-needed : always-off;
+                opacity: root.dim ? 0 : 1;
+                animate opacity { duration: root.dim ? 0ms : 260ms; easing: Motion.fade; }
+                for s in S.strips: HorizontalLayout { padding-left: 6px; padding-right: root.side - 3px; StripView { s: s; cols: root.cols; room: list.width - root.side - 3px; } }
+            }
+            Rail { x: parent.width - self.width; at <=> list.content-y; view: list.visible-height; whole: list.content-height; }
+        }
+    }
+    if S.empty: T { x: 0px; y: wheel.y; width: parent.width; height: min(200px, wheel.height); horizontal-alignment: center; text: S.query != "" ? L.t("Ничего не нашлось", "Nothing found") : L.t("Серверов нет", "No servers"); color: Theme.text2; }
+    if !S.picking && !S.all && !Theme.fluent: Card { high: true; x: parent.width - self.width - root.pad; y: parent.height - self.height - root.pad; width: 52px; height: 52px; border-radius: 26px; background: Theme.accent; }
+    if !S.picking && !S.all: Press {
+        animate background { duration: Motion.short; easing: Motion.fade; }
+        x: parent.width - self.width - root.pad;
+        y: parent.height - self.height - root.pad;
+        width: Theme.fluent ? 46px : 52px;
+        height: self.width;
+        ring: self.border-radius;
+        border-radius: Theme.fluent ? Theme.sheet : 26px;
+        background: S.pinging ? Theme.sel : self.down ? Theme.accent.mix(Theme.on-accent, 0.84) : self.hot ? Theme.accent.mix(Theme.on-accent, 0.92) : Theme.accent;
+        label: S.pinging ? L.t("Остановить проверку", "Stop checking") : L.t("Проверить пинг", "Check ping");
+        clicked => { S.act("srv:ping", ""); }
+        if S.pinging: Spinner { x: 0px; y: 0px; size: parent.width; thick: 3px; sweep: max(0.08, S.ping-done); }
+        Glyph { filled: true; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: Theme.fluent ? 20px : 22px; text: S.pinging ? Icons.stop : Icons.bolt; tint: S.pinging ? Theme.text : Theme.on-accent; }
+        Tip { x: 0px; y: 0px; width: 0px; height: 0px; text: parent.label; hot: parent.hot && !parent.down; half: parent.width / 2; tall: parent.height; }
+    }
+}

@@ -2,26 +2,13 @@ package dev.yzewe.rynet.ui
 
 import android.Manifest
 import android.app.Activity
-import android.app.ActivityManager
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.net.VpnService
 import android.os.Build
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -30,12 +17,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,32 +28,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.currentStateAsState
 import dev.yzewe.rynet.R
-import dev.yzewe.rynet.data.AutoSelect
 import dev.yzewe.rynet.data.Countries
-import dev.yzewe.rynet.data.DeepLink
 import dev.yzewe.rynet.data.ExitIp
 import dev.yzewe.rynet.data.ExpiryAlert
-import dev.yzewe.rynet.data.Geo
 import dev.yzewe.rynet.data.GeoWarn
-import dev.yzewe.rynet.data.Hwid
 import dev.yzewe.rynet.data.Local
 import dev.yzewe.rynet.data.Pings
 import dev.yzewe.rynet.data.Profile
-import dev.yzewe.rynet.data.RuleSets
 import dev.yzewe.rynet.data.Selection
 import dev.yzewe.rynet.data.Settings
 import dev.yzewe.rynet.data.Status
@@ -78,15 +52,12 @@ import dev.yzewe.rynet.data.Sub
 import dev.yzewe.rynet.data.SubIcon
 import dev.yzewe.rynet.data.Subs
 import dev.yzewe.rynet.data.Subscription
-import dev.yzewe.rynet.data.ThemeMode
 import dev.yzewe.rynet.data.TvLink
 import dev.yzewe.rynet.data.Usage
-import dev.yzewe.rynet.data.VpnState
 import dev.yzewe.rynet.data.byRemarks
+import dev.yzewe.rynet.data.text
 import dev.yzewe.rynet.vpn.RynetService
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -114,7 +85,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                 val sel = s.selection
                 val list = s.profilesNow(sub.id)
                 if (sel == null || sel.sub == sub.id && list.byRemarks(sel.profile)?.supported != true) {
-                    list.firstOrNull { it.supported }?.let { s.select(ctx, Selection(sub.id, it.remarks)) }
+                    list.first(sub.id)?.let { s.select(ctx, it) }
                 }
                 if (id != null && s.settings.refreshNotices) {
                     val n = list.count { it.supported }
@@ -124,10 +95,10 @@ internal fun App(s: UiState, only: Screen? = null) {
                 }
                 then(sub)
             }.onFailure {
-                val msg = it.message ?: it.toString()
+                val msg = it.text()
                 s.error = msg
                 if (it is Subscription.NeedHwid && id == null) s.hwidRetry = url
-                if (id != null && (!auto || s.settings.refreshNotices)) snackbars.warn(msg)
+                if (id != null && (!auto || s.settings.refreshNotices)) snackbars.notice(msg)
             }
         }
     }
@@ -157,6 +128,10 @@ internal fun App(s: UiState, only: Screen? = null) {
         RynetService.connect(ctx, sel)
     }
 
+    fun reconnect() {
+        if (s.vpn.status != Status.Off) connect()
+    }
+
     fun addServers(text: String, then: () -> Unit = {}) {
         s.loading = true
         s.error = null
@@ -168,7 +143,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                 val list = s.profilesNow(sub.id)
                 touched.firstNotNullOfOrNull { list.getOrNull(it)?.takeIf { p -> p.supported } }?.let { p ->
                     s.select(ctx, Selection(sub.id, p.remarks))
-                    if (s.vpn.status != Status.Off) connect()
+                    reconnect()
                 }
                 snackbars.notice(
                     if (touched.size == 1) {
@@ -179,11 +154,18 @@ internal fun App(s: UiState, only: Screen? = null) {
                 )
                 then()
             }.onFailure {
-                val msg = it.message ?: it.toString()
+                val msg = it.text()
                 s.error = msg
                 if (s.screen != Screen.AddSub) snackbars.error(msg)
             }
         }
+    }
+
+    fun emptied(): Boolean {
+        if (s.subs.isNotEmpty()) return false
+        s.sheet = Sheet.None
+        s.screen = Screen.AddSub
+        return true
     }
 
     fun editLocal(p: Profile, rename: String?) {
@@ -193,23 +175,18 @@ internal fun App(s: UiState, only: Screen? = null) {
             val wasSelected = s.selection?.let { it.sub == Local.ID && it.profile == p.remarks } == true
             withContext(Dispatchers.IO) { if (rename != null) Local.rename(ctx, i, rename) else Local.remove(ctx, i) }
             s.reloadSubs(ctx, Local.ID)
-            if (s.subs.isEmpty()) {
-                s.sheet = Sheet.None
-                s.screen = Screen.AddSub
-                return@launch
-            }
+            if (emptied()) return@launch
             if (!wasSelected) return@launch
             val next = if (rename != null) {
                 s.profilesNow(Local.ID).getOrNull(i)?.let { Selection(Local.ID, it.remarks) }
             } else {
-                (listOfNotNull(s.subs.firstOrNull { it.id == Local.ID }) + s.subs).firstNotNullOfOrNull { sub ->
-                    s.profilesNow(sub.id).firstOrNull { it.supported }?.let { Selection(sub.id, it.remarks) }
-                }
+                (listOfNotNull(s.subs.firstOrNull { it.id == Local.ID }) + s.subs).firstNotNullOfOrNull { s.profilesNow(it.id).first(it.id) }
             }
             next?.let { s.select(ctx, it) }
-            if (rename == null && next != null && s.vpn.status != Status.Off) connect()
+            if (rename == null && next != null) reconnect()
         }
     }
+
     fun removeDead(x: Sub) {
         if (!Local.isLocal(x)) return
         scope.launch {
@@ -225,13 +202,9 @@ internal fun App(s: UiState, only: Screen? = null) {
             withContext(Dispatchers.IO) { Local.removeAll(ctx, dead) }
             s.reloadSubs(ctx, Local.ID)
             snackbars.notice(ctx.getString(R.string.servers_deleted_count, dead.size))
-            if (s.subs.isEmpty()) {
-                s.sheet = Sheet.None
-                s.screen = Screen.AddSub
-                return@launch
-            }
+            if (emptied()) return@launch
             if (!wasSelected) return@launch
-            s.subs.firstNotNullOfOrNull { sub -> s.profilesNow(sub.id).firstOrNull { it.supported }?.let { Selection(sub.id, it.remarks) } }?.let { s.select(ctx, it) }
+            s.subs.firstNotNullOfOrNull { s.profilesNow(it.id).first(it.id) }?.let { s.select(ctx, it) }
         }
     }
     val localEdit = remember { ServerEdit(rename = { p, name -> editLocal(p, name) }, remove = { p -> editLocal(p, null) }) }
@@ -240,19 +213,16 @@ internal fun App(s: UiState, only: Screen? = null) {
         if (it.resultCode == Activity.RESULT_OK) connect()
     }
     askConsent = { vpnConsent.launch(it) }
-    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        val consent = RynetService.consent(ctx)
-        if (consent != null) vpnConsent.launch(consent) else connect()
-    }
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { connect() }
 
-    fun openServers(sub: String?) {
+    fun openServers() {
         s.sheet = Sheet.None
         if (serversOnly) {
             s.shown = Usage.tab(ctx) ?: Usage.ALL_TAB
             s.screen = Screen.Servers
             return
         }
-        ctx.startActivity(ServersActivity.intent(ctx, sub ?: s.currentSub()?.id))
+        ctx.startActivity(Intent(ctx, ServersActivity::class.java))
     }
 
     fun toggle() {
@@ -263,7 +233,7 @@ internal fun App(s: UiState, only: Screen? = null) {
 
             else -> {
                 if (s.selection == null) {
-                    openServers(null)
+                    openServers()
                     return
                 }
                 if (Build.VERSION.SDK_INT >= 33 &&
@@ -272,8 +242,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                     notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     return
                 }
-                val consent = RynetService.consent(ctx)
-                if (consent != null) vpnConsent.launch(consent) else connect()
+                connect()
             }
         }
     }
@@ -290,17 +259,17 @@ internal fun App(s: UiState, only: Screen? = null) {
         for (url in p.subs) {
             withContext(Dispatchers.IO) { runCatching { Subs.fetch(ctx, url, null) } }
                 .onSuccess { added = added ?: it }
-                .onFailure { failure = failure ?: (it.message ?: it.toString()) }
+                .onFailure { failure = failure ?: it.text() }
         }
         p.servers?.let { text ->
             withContext(Dispatchers.IO) { runCatching { Local.add(ctx, text).first } }
                 .onSuccess { added = added ?: it }
-                .onFailure { failure = failure ?: (it.message ?: it.toString()) }
+                .onFailure { failure = failure ?: it.text() }
         }
         val sub = added ?: return failure ?: ctx.getString(R.string.servers_nothing_to_add)
         iconEpoch++
         s.reloadSubs(ctx, sub.id)
-        if (s.selection == null) s.profilesNow(sub.id).firstOrNull { it.supported }?.let { s.select(ctx, Selection(sub.id, it.remarks)) }
+        if (s.selection == null) s.profilesNow(sub.id).first(sub.id)?.let { s.select(ctx, it) }
         s.screen = Screen.Home
         snackbars.notice(ctx.getString(R.string.servers_received_from_phone))
         failure?.let { snackbars.error(it) }
@@ -312,7 +281,9 @@ internal fun App(s: UiState, only: Screen? = null) {
             s.settings.perServerDns[id].orEmpty(),
             onPin = { p, on -> updateSettings(s.settings.pin(id, p.remarks, on)) },
             onDns = { p, dns -> updateSettings(s.settings.serverDns(id, p.remarks, dns)) },
-            body = { Subs.body(ctx, id) }
+            source = { Subs.source(ctx, id) },
+            sub = id,
+            services = s.settings.services
         )
     }
 
@@ -333,20 +304,21 @@ internal fun App(s: UiState, only: Screen? = null) {
     }
 
     fun pickSub(target: Sub) {
+        if (s.shown != null && s.shown != Usage.ALL_TAB) s.shown = target.id
         if (s.selection?.sub == target.id) return manual()
         manual()
         scope.launch {
             val list = s.profilesNow(target.id)
             (Subs.last(ctx, target.id)?.let { list.byRemarks(it) }?.takeIf { it.supported } ?: list.firstOrNull { it.supported })?.let { p ->
                 s.select(ctx, Selection(target.id, p.remarks))
-                if (s.vpn.status != Status.Off) connect()
+                reconnect()
             }
         }
     }
 
     editing?.let { e ->
         val balancers by produceState(false, e.id) {
-            value = withContext(Dispatchers.IO) { runCatching { Subscription.parse(Subs.body(ctx, e.id) ?: "[]").any { it.members.isNotEmpty() } }.getOrDefault(false) }
+            value = withContext(Dispatchers.IO) { runCatching { Subs.servers(ctx, e.id).any { it.members.isNotEmpty() } }.getOrDefault(false) }
         }
         val wasSplit = remember(e.id) { Subs.split(ctx, e.id) }
         val wasDedupe = remember(e.id) { Subs.dedupe(ctx, e.id) }
@@ -366,11 +338,11 @@ internal fun App(s: UiState, only: Screen? = null) {
                     val sel = s.selection
                     if ((moved || split != wasSplit || dedupe != wasDedupe) && sel != null && sel.sub == sub.id) {
                         val list = s.profilesNow(sub.id)
-                        if (list.byRemarks(sel.profile)?.supported != true) list.firstOrNull { it.supported }?.let { s.select(ctx, Selection(sub.id, it.remarks)) }
+                        if (list.byRemarks(sel.profile)?.supported != true) list.first(sub.id)?.let { s.select(ctx, it) }
                     }
                     editing = null
                     done(null)
-                }.onFailure { done(it.message ?: it.toString()) }
+                }.onFailure { done(it.text()) }
             }
         }
     }
@@ -407,7 +379,7 @@ internal fun App(s: UiState, only: Screen? = null) {
 
     val sel = s.selection
     val sub = s.currentSub()
-    val expanded = LocalConfiguration.current.screenWidthDp.dp >= ExpandedWidth
+    val expanded = isWide()
     val chainEntry = s.settings.chainEntry()?.takeIf { it != sel }?.let { e -> s.profiles(ctx, e.sub).byRemarks(e.profile) }
     var alertEpoch by remember { mutableIntStateOf(0) }
     val exitIp by produceState<ExitIp?>(null, s.vpn.status == Status.On, s.vpn.since) {
@@ -427,12 +399,13 @@ internal fun App(s: UiState, only: Screen? = null) {
                 }
                 return@produceState
             }
-            kotlinx.coroutines.delay(1500L * (attempt + 1))
+            delay(1500L * (attempt + 1))
         }
     }
     var geoEpoch by remember { mutableIntStateOf(0) }
     var geoBusy by remember { mutableStateOf(false) }
-    val geoWarn = remember(s.settings.routing, geoEpoch) { GeoWarn.needed(ctx, s.settings.routing) }
+    val routing = s.settings.mode(sel?.sub)
+    val geoWarn = remember(routing, geoEpoch) { GeoWarn.needed(ctx, routing) }
     val geoDownload = {
         if (!geoBusy) {
             geoBusy = true
@@ -444,7 +417,7 @@ internal fun App(s: UiState, only: Screen? = null) {
             }
         }
     }
-    LaunchedEffect(s.settings.routing) { if (GeoWarn.needed(ctx, s.settings.routing)) geoDownload() }
+    LaunchedEffect(routing) { if (GeoWarn.needed(ctx, routing)) geoDownload() }
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val livePing = s.vpn.status == Status.On && s.screen == Screen.Home && resumed.value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
     LaunchedEffect(livePing) {
@@ -482,10 +455,12 @@ internal fun App(s: UiState, only: Screen? = null) {
         val list = s.pingAll ?: return@LaunchedEffect
         if (!s.pings.running && s.pings.sub == list.last()) s.pingAll = null
     }
+    fun refreshAll() = s.subs.filter { it.id !in s.refreshing && !Local.isLocal(it) }.forEach { x -> fetch(x.info.url, x.id) }
+
     LaunchedEffect(s.refreshAll) {
         if (!s.refreshAll) return@LaunchedEffect
         s.refreshAll = false
-        s.subs.filter { it.id !in s.refreshing && !Local.isLocal(it) }.forEach { x -> fetch(x.info.url, x.id) }
+        refreshAll()
     }
     LaunchedEffect(s.speedNow) {
         if (!s.speedNow) return@LaunchedEffect
@@ -496,9 +471,22 @@ internal fun App(s: UiState, only: Screen? = null) {
         if (serversOnly) (ctx as? Activity)?.finish() else s.screen = Screen.Home
     }
 
+    fun openAdd() {
+        s.error = null
+        s.screen = Screen.AddSub
+    }
+
+    fun activeSel() = if (s.settings.autoSelect) s.auto?.chosen ?: sel else sel
+
     @Composable
     fun ServersPage(pane: Boolean) {
-        val afterPick = { if (!pane) closeServers() }
+        fun take(x: Selection) {
+            choose(x)
+            if (!pane) closeServers()
+            reconnect()
+        }
+
+        val columns = if (pane) s.settings.grid.beside() else s.settings.grid.fixed(LocalConfiguration.current.screenWidthDp)
         val all = s.subs.size > 1
         val shown = s.shown?.takeIf { id -> s.subs.any { it.id == id } } ?: sel?.sub ?: sub?.id
         val pp = s.pingsFor(ctx, shown)
@@ -514,11 +502,8 @@ internal fun App(s: UiState, only: Screen? = null) {
                 Usage.keepTab(ctx, id ?: Usage.ALL_TAB)
             },
             onAuto = { if (s.settings.autoSelect) s.sheet = Sheet.AutoWhy else autoOn() },
-            onAdd = {
-                s.error = null
-                s.screen = Screen.AddSub
-            },
-            onRefreshAll = { s.subs.filter { it.id !in s.refreshing && !Local.isLocal(it) }.forEach { x -> fetch(x.info.url, x.id) } },
+            onAdd = { openAdd() },
+            onRefreshAll = { refreshAll() },
             actions = SubActions(
                 onReorder = { ids ->
                     Subs.reorder(ctx, ids)
@@ -532,8 +517,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                         if (links.isEmpty()) {
                             snackbars.error(ctx.getString(R.string.servers_no_servers_to_copy))
                         } else {
-                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
-                                ?.setPrimaryClip(android.content.ClipData.newPlainText("ryNet", links.joinToString("\n")))
+                            ctx.copyText(links.joinToString("\n"))
                             snackbars.notice(ctx.getString(R.string.servers_copied_count, links.size))
                         }
                     }
@@ -547,10 +531,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                     if (s.shown == it.id) s.shown = null
                     if (s.subs.isEmpty()) s.screen = Screen.AddSub
                 },
-                onAddServer = {
-                    s.error = null
-                    s.screen = Screen.AddSub
-                }
+                onAddServer = { openAdd() }
             ),
             onBack = { closeServers() },
             pane = pane,
@@ -578,7 +559,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                 val queued = s.pingAll?.let { list -> list.drop(list.indexOf(s.pings.sub) + 1).toSet() }.orEmpty()
                 val entries = s.subs.flatMap { x ->
                     val pp = s.pingsFor(ctx, x.id)
-                    s.profiles(ctx, x.id).filter { it.supported && !it.placeholder }.map { p ->
+                    s.profiles(ctx, x.id).filter { it.usable }.map { p ->
                         AllEntry(x.id, p, pp?.results?.get(p.remarks), pp?.errors?.get(p.remarks), pp?.waiting(p.remarks) == true || x.id in queued)
                     }
                 }
@@ -596,44 +577,35 @@ internal fun App(s: UiState, only: Screen? = null) {
                     null
                 }
                 details?.let { d -> entries.firstOrNull { it.key == d.key } ?: d }?.let { e ->
-                    val activeSel = if (s.settings.autoSelect) s.auto?.chosen ?: sel else sel
-                    val active = (s.vpn.status == Status.On || s.vpn.status == Status.Connecting) && !s.vpn.blocked && e.selection == activeSel
+                    val active = s.vpn.status.active && !s.vpn.blocked && e.selection == activeSel()
                     ServerDetails(
                         e.p, e.ping, e.error, s.pingsFor(ctx, e.sub)?.running == true, e.selection == sel,
                         onCheck = { pingSub(e.sub, e.p.remarks) }, onDismiss = { details = null }, waiting = e.waiting,
                         onSpeed = { openSpeed(e.selection) }, edit = localEdit.takeIf { e.sub == Local.ID }, prefs = prefsFor(e.sub),
                         connected = active, onDisconnect = { RynetService.disconnect(ctx, "server sheet") }
-                    ) {
-                        choose(e.selection)
-                        afterPick()
-                        if (s.vpn.status != Status.Off) connect()
-                    }
+                    ) { take(e.selection) }
                 }
                 AllServersContent(
                     entries, pinned, sel?.takeIf { !s.settings.autoSelect }, s.settings.autoFeature, s.settings.autoSelect, autoPick,
                     s.settings.sort, s.settings.serverInfo, query,
-                    columns = if (pane) PANE_COLUMNS else s.settings.grid.fixed(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp), navInset = !pane,
+                    columns = columns, navInset = !pane,
                     onAuto = {
                         if (s.settings.autoSelect) {
                             s.sheet = Sheet.AutoWhy
                         } else {
                             autoOn()
-                            if (s.vpn.status == Status.On || s.vpn.status == Status.Connecting) RynetService.autoCheck(ctx)
-                            afterPick()
+                            if (s.vpn.status.active) RynetService.autoCheck(ctx)
+                            if (!pane) closeServers()
                         }
                     },
                     onLongClick = { details = it }
-                ) { e ->
-                    choose(e.selection)
-                    afterPick()
-                    if (s.vpn.status != Status.Off) connect()
-                }
+                ) { e -> take(e.selection) }
             }
         ) { page, query, onFound ->
             val shown = page
             val pp = s.pingsFor(ctx, shown)
-            val activeSel = if (s.settings.autoSelect) s.auto?.chosen ?: sel else sel
-            val activeProfile = activeSel?.profile?.takeIf { shown == activeSel.sub && (s.vpn.status == Status.On || s.vpn.status == Status.Connecting) && !s.vpn.blocked }
+            val live = activeSel()
+            val activeProfile = live?.profile?.takeIf { shown == live.sub && s.vpn.status.active && !s.vpn.blocked }
             ServersContent(
                 s.profiles(ctx, shown), sel?.profile?.takeIf { sel.sub == shown && !s.settings.autoSelect }, pp?.results ?: emptyMap(), pp?.running == true,
                 s.settings.sort, s.settings.view,
@@ -648,7 +620,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                 edit = localEdit.takeIf { shown == Local.ID },
                 query = query,
                 fill = query.isNotBlank(),
-                columns = if (pane) PANE_COLUMNS else s.settings.grid.fixed(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp),
+                columns = columns,
                 navInset = !pane,
                 stretch = true,
                 pingFab = false,
@@ -657,11 +629,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                 prefs = prefsFor(shown),
                 connectedProfile = activeProfile,
                 onDisconnect = { RynetService.disconnect(ctx, "server sheet") }
-            ) { p ->
-                choose(Selection(shown, p.remarks))
-                afterPick()
-                if (s.vpn.status != Status.Off) connect()
-            }
+            ) { p -> take(Selection(shown, p.remarks)) }
         }
     }
     LaunchedEffect(s.screen) { if (only != null && s.screen == Screen.Home) (ctx as? Activity)?.finish() }
@@ -681,7 +649,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                 val celebrate: () -> Unit = {
                     added = true
                     scope.launch {
-                        kotlinx.coroutines.delay(1100)
+                        delay(1100)
                         s.screen = Screen.Home
                     }
                 }
@@ -706,12 +674,15 @@ internal fun App(s: UiState, only: Screen? = null) {
 
             Screen.Speed -> {
                 val t = s.speedTarget
-                SpeedScreen(
-                    profile = t?.let { s.profiles(ctx, it.sub).byRemarks(it.profile) },
-                    onStart = { t?.let { RynetService.speedtest(ctx, it) } },
-                    onCancel = { RynetService.cancelSpeedtest(ctx) },
-                    onBack = { (ctx as? Activity)?.finish() }
-                )
+                val page: @Composable () -> Unit = {
+                    SpeedScreen(
+                        profile = t?.let { s.profiles(ctx, it.sub).byRemarks(it.profile) },
+                        onStart = { t?.let { RynetService.speedtest(ctx, it) } },
+                        onCancel = { RynetService.cancelSpeedtest(ctx) },
+                        onBack = { (ctx as? Activity)?.finish() }
+                    )
+                }
+                if (expanded) WideFrame(RailTab.Speed) { Pane(Modifier.weight(1f), content = page) } else page()
             }
 
             Screen.Servers -> ServersPage(pane = false)
@@ -739,11 +710,9 @@ internal fun App(s: UiState, only: Screen? = null) {
                     via = chainEntry,
                     chain = s.settings.chain && s.settings.chainEntry() != sel,
                     chainOn = s.settings.chain,
-                    subIndex = s.subs.indexOfFirst { it.id == sub?.id }.coerceAtLeast(0),
-                    subCount = s.subs.size,
                     quickServers = {
                         val id = sel?.sub ?: sub?.id
-                        val list = s.profiles(ctx, id).filter { it.supported && !it.placeholder }
+                        val list = s.profiles(ctx, id).filter { it.usable }
                         val pings = s.pingsFor(ctx, id)?.results.orEmpty()
                         val pinned = id?.let { s.settings.pinned(it) }.orEmpty().mapNotNull { list.byRemarks(it) }
                         val used = id?.let { Usage.top(ctx, it) }.orEmpty().mapNotNull { list.byRemarks(it) }
@@ -752,20 +721,13 @@ internal fun App(s: UiState, only: Screen? = null) {
                             SlideItem(p.remarks, p.name, p.kind, p.flag, pings[p.remarks]?.takeIf { it >= 0 }?.toString(), p.remarks == sel?.profile)
                         }
                     },
-                    quickSubs = {
-                        listOf(SlideItem(AUTO_ITEM, ctx.getString(R.string.servers_auto_select), autoStatus(ctx, s.auto, System.currentTimeMillis(), s.vpn.status == Status.On)?.takeIf { s.settings.autoSelect } ?: ctx.getString(R.string.servers_all_subscriptions), selected = s.settings.autoSelect)) +
-                            s.subs.map { x ->
-                                val n = s.profiles(ctx, x.id).count { it.supported }
-                                SlideItem(x.id, x.title, ctx.resources.getQuantityString(R.plurals.servers_count, n, n).takeIf { n > 0 }, selected = !s.settings.autoSelect && x.id == sub?.id)
-                            }
-                    },
                     autoOn = s.settings.autoSelect,
                     autoSub = sub?.info?.title
                 )
                 val actions = HomeActions(
                     onToggle = ::toggle,
                     onReconnect = { connect() },
-                    onServers = { if (!expanded) openServers(sel?.sub) },
+                    onServers = { if (!expanded) openServers() },
                     onSettings = { ctx.startActivity(SettingsActivity.intent(ctx)) },
                     onSpeed = { openSpeed(sel) },
                     onChain = {
@@ -782,24 +744,19 @@ internal fun App(s: UiState, only: Screen? = null) {
                         val id = sel?.sub ?: sub?.id
                         if (id != null && remarks != sel?.profile) {
                             choose(Selection(id, remarks))
-                            if (s.vpn.status != Status.Off) connect()
+                            reconnect()
                         }
-                    },
-                    onPickSub = { id -> if (id == AUTO_ITEM) autoOn() else s.subs.firstOrNull { it.id == id }?.let(::pickSub) },
-                    onSubStep = { step ->
-                        val i = s.subs.indexOfFirst { it.id == sub?.id }
-                        s.subs.getOrNull(i + step)?.let(::pickSub)
-                    },
-                    onAutoSwitch = { on -> if (on) autoOn() else manual() },
-                    onAutoSettings = { ctx.startActivity(SettingsActivity.intent(ctx, SettingsActivity.page(SettingsPage.Auto))) }
+                    }
                 )
                 if (!expanded) {
                     GrainHomeScreen(data, actions, clock)
                 } else {
-                    TwoPane(
-                        home = { m -> GrainHomeScreen(data, actions, clock, pane = true, modifier = m) },
-                        servers = { m -> Box(m) { ServersPage(pane = true) } }
-                    )
+                    GrainHomeScreen(data, actions, clock, pane = true) { backdrop, hero ->
+                        WideFrame(RailTab.Home, backdrop, sel) {
+                            hero(Modifier.weight(1f))
+                            Pane(Modifier.width((LocalConfiguration.current.screenWidthDp * 0.36f).dp.coerceIn(340.dp, 480.dp))) { ServersPage(pane = true) }
+                        }
+                    }
                 }
             }
         }
@@ -828,7 +785,7 @@ internal fun App(s: UiState, only: Screen? = null) {
                     if (shown == null) return@ServersSheet
                     updateSettings(s.settings.copy(chainSub = shown, chainProfile = p.remarks))
                     s.sheet = Sheet.None
-                    if (s.vpn.status != Status.Off) connect()
+                    reconnect()
                 },
                 onDismiss = { s.sheet = Sheet.None },
                 title = stringResource(R.string.servers_chain_first),
@@ -843,7 +800,7 @@ internal fun App(s: UiState, only: Screen? = null) {
             onPick = { pick ->
                 s.sheet = Sheet.None
                 choose(pick)
-                if (s.vpn.status != Status.Off) connect()
+                reconnect()
             },
             onCheck = { RynetService.autoCheck(ctx) },
             onSettings = {
@@ -857,6 +814,4 @@ internal fun App(s: UiState, only: Screen? = null) {
     }
 }
 
-private const val PANE_COLUMNS = 3
-
-internal const val AUTO_ITEM = "\u0000auto"
+private fun List<Profile>.first(sub: String): Selection? = firstOrNull { it.supported }?.let { Selection(sub, it.remarks) }

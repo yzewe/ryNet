@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -34,7 +35,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +43,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -52,6 +51,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.TvLink
@@ -76,6 +76,13 @@ fun OnboardingScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var scanError by rememberSaveable { mutableStateOf<String?>(null) }
     val submit = { if (!loading && !done && url.isNotBlank()) onSubmit(url.trim()) }
+    val paste: () -> Unit = {
+        clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            url = it
+            scanError = null
+            if (!loading && !done) onSubmit(it)
+        }
+    }
     var scanning by rememberSaveable { mutableStateOf(false) }
     val scan = {
         scanError = null
@@ -106,7 +113,8 @@ fun OnboardingScreen(
     val ime = WindowInsets.ime
     val minBottom = 16.dp + ButtonDefaults.MediumContainerHeight + 16.dp
     val top = if (onBack != null || onSettings != null) 8.dp + 48.dp + 16.dp else 24.dp
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.page).windowInsetsPadding(bars)) {
+    val span = Modifier.widthIn(max = if (tvReceive != null) Dp.Unspecified else 560.dp)
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.page).windowInsetsPadding(bars).padding(horizontal = if (tvReceive != null) 32.dp else 0.dp, vertical = if (tvReceive != null) 12.dp else 0.dp)) {
         BoxWithConstraints(
             Modifier.fillMaxSize().layout { measurable, c ->
                 val pad = maxOf(ime.getBottom(this) - bars.getBottom(this) + 16.dp.roundToPx(), minBottom.roundToPx()).coerceIn(0, c.maxHeight)
@@ -131,29 +139,20 @@ fun OnboardingScreen(
                         maxLines = 3,
                         isError = (scanError ?: error) != null,
                         supportingText = (scanError ?: error)?.let { { Text(it) } },
-                        trailingIcon = {
-                            Row {
-                                IconButton(onClick = {
-                                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                                        url = it
-                                        scanError = null
-                                        if (!loading && !done) onSubmit(it)
-                                    }
-                                }) {
-                                    Icon(Glyph.Paste, contentDescription = stringResource(R.string.settings_onboarding_paste))
-                                }
-                                if (tvReceive == null) {
-                                    IconButton(onClick = scan, enabled = !loading) {
-                                        Icon(Glyph.QrScan, contentDescription = stringResource(R.string.settings_onboarding_scan))
-                                    }
-                                }
-                            }
+                        trailingIcon = tvReceive?.let {
+                            { IconButton(onClick = paste) { Icon(Glyph.Paste, contentDescription = stringResource(R.string.settings_onboarding_paste)) } }
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { submit() }),
                         shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus).remoteField(MaterialTheme.shapes.large)
+                        modifier = span.fillMaxWidth().focusRequester(fieldFocus).remoteField(MaterialTheme.shapes.large)
                     )
+                    Reveal(tvReceive == null && !loading && !done && (url.isBlank() || (scanError ?: error) != null)) {
+                        Row(span.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton(stringResource(R.string.settings_onboarding_paste), paste, Modifier.weight(1f), padding = 16.dp, leading = { Icon(Glyph.Paste, null, Modifier.size(22.dp)) })
+                            PillButton(stringResource(R.string.settings_onboarding_qr), scan, Modifier.weight(1f), accent = false, padding = 16.dp, leading = { Icon(Glyph.QrScan, null, Modifier.size(22.dp)) })
+                        }
+                    }
                     Reveal(onFixHwid != null && !loading) {
                         FilledTonalButton(
                             onClick = { onFixHwid?.invoke() },
@@ -205,10 +204,10 @@ fun OnboardingScreen(
                 enabled = !loading && !done && url.isNotBlank(),
                 shapes = ButtonDefaults.shapes(),
                 contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
-                modifier = Modifier.padding(16.dp).fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)
+                modifier = Modifier.padding(16.dp).then(span).fillMaxWidth().height(ButtonDefaults.MediumContainerHeight)
             ) {
                 if (loading) {
-                    LoadingIndicator(Modifier.size(28.dp), color = MaterialTheme.colorScheme.onPrimary)
+                    LoadingIndicator(Modifier.size(28.dp))
                 } else {
                     Text(stringResource(R.string.settings_onboarding_continue), style = MaterialTheme.typography.labelLarge)
                 }

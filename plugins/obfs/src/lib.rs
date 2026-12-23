@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rynet_plugin_sdk::{self as sdk, Config, Conn, Plugin, Value};
+use rynet_plugin_sdk::{self as sdk, Config, Conn, Plugin, b64};
 
 sdk::manifest!("../manifest.json");
 
@@ -13,24 +13,11 @@ pub fn http_request(host: &str, port: u16, uri: &str, body: &[u8], key: &[u8; 16
         "GET {uri} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: curl/7.{}.{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nContent-Length: {}\r\n\r\n",
         ua.0,
         ua.1,
-        b64url(key),
+        b64::encode(key).replace('+', "-").replace('/', "_"),
         body.len()
     )
     .into_bytes();
     o.extend_from_slice(body);
-    o
-}
-
-fn b64url(input: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut o = String::new();
-    for c in input.chunks(3) {
-        let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for i in 0..4 {
-            o.push(if i <= c.len() { T[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
-        }
-    }
     o
 }
 
@@ -143,15 +130,13 @@ struct Obfs {
 
 impl Plugin for Obfs {
     fn init(cfg: Config) -> sdk::Result<Self> {
-        let s = &cfg.settings;
-        let text = |k: &str| s.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(String::from);
-        let tls = match text("obfs").as_deref() {
+        let tls = match cfg.text("obfs").as_deref() {
             None | Some("http") => false,
             Some("tls") => true,
             Some(m) => return Err(sdk::Error::invalid(&format!("unknown obfs mode {m}"))),
         };
-        let uri = text("obfs-uri").unwrap_or_else(|| "/".into());
-        Ok(Self { tls, host: text("obfs-host"), uri: if uri.starts_with('/') { uri } else { format!("/{uri}") } })
+        let uri = cfg.text("obfs-uri").unwrap_or_else(|| "/".into());
+        Ok(Self { tls, host: cfg.text("obfs-host"), uri: if uri.starts_with('/') { uri } else { format!("/{uri}") } })
     }
 
     async fn stream_transport(self: Rc<Self>, conn: Conn) {
@@ -171,10 +156,8 @@ impl Plugin for Obfs {
                 |d| {
                     if first.replace(false) {
                         let (head, rest) = d.split_at(d.len().min(CHUNK));
-                        let mut random = [0u8; 28];
-                        let mut sid = [0u8; 32];
-                        sdk::random(&mut random);
-                        sdk::random(&mut sid);
+                        let random = sdk::random_bytes();
+                        let sid = sdk::random_bytes();
                         let mut o = client_hello(head, &host, (sdk::unix_ms() / 1000) as u32, &random, &sid);
                         o.extend(tls_records(rest));
                         *d = o;
@@ -192,12 +175,11 @@ impl Plugin for Obfs {
         }
         let sent = Cell::new(false);
         let head = RefCell::new(Some(Vec::<u8>::new()));
-        let mut key = [0u8; 16];
-        sdk::random(&mut key);
+        let key = sdk::random_bytes();
         let ua = (sdk::random_u32() % 54, sdk::random_u32() % 2);
-        let r = sdk::pump_until(
-            &conn,
-            &s,
+        let r = sdk::pump_then_splice(
+            conn,
+            s,
             |d| {
                 if !sent.replace(true) {
                     *d = http_request(&host, t.port, &self.uri, d, &key, ua);
@@ -223,14 +205,8 @@ impl Plugin for Obfs {
             || sent.get() && head.borrow().is_none(),
         )
         .await;
-        match r {
-            Ok(true) => {
-                if let Err(e) = conn.splice(s) {
-                    sdk::warn!("splice: {e}");
-                }
-            }
-            Ok(false) => {}
-            Err(e) => sdk::debug!("http relay: {e}"),
+        if let Err(e) = r {
+            sdk::debug!("http relay: {e}");
         }
     }
 }
@@ -247,6 +223,9 @@ mod tests {
         assert!(r.starts_with("GET / HTTP/1.1\r\nHost: bing.com:8388\r\nUser-Agent: curl/7.7.1\r\nUpgrade: websocket\r\n"));
         assert!(r.ends_with("Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nContent-Length: 4\r\n\r\nDATA"));
         assert!(String::from_utf8(http_request("h", 80, "/x", b"", &[0; 16], (0, 0))).unwrap().contains("Host: h\r\n"));
+        assert!(
+            String::from_utf8(http_request("h", 80, "/", b"", &[0xfb; 16], (0, 0))).unwrap().contains("Key: -_v7-_v7-_v7-_v7-_v7-w==\r\n")
+        );
     }
 
     #[test]

@@ -4,11 +4,9 @@ import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.VpnService
 import dev.yzewe.rynet.data.Diag
 import dev.yzewe.rynet.data.Selection
 import dev.yzewe.rynet.data.Settings
-import dev.yzewe.rynet.data.Status
 import dev.yzewe.rynet.data.Subs
 import dev.yzewe.rynet.data.VpnState
 import dev.yzewe.rynet.ui.HomeActivity
@@ -48,8 +46,8 @@ object Control {
                 if (st.proxyMode != want) Settings.change(ctx, st, st.copy(proxyMode = want))
             }
         }
-        val s = VpnState.load(ctx).status
-        val on = s == Status.On || s == Status.Connecting
+        RynetService.settle(ctx)
+        val on = VpnState.load(ctx).status.active
         if (action == DISCONNECT || action == TOGGLE && on) {
             if (on) RynetService.disconnect(ctx, "remote")
             return Result.Done
@@ -68,7 +66,7 @@ object Control {
         val current = Subs.selection(ctx)
         if (server == null) {
             current?.takeIf { c -> subs.any { it.id == c.sub } }?.let { return it }
-            return subs.firstNotNullOfOrNull { s -> Subs.profiles(ctx, s.id).firstOrNull { it.supported }?.let { Selection(s.id, it.remarks) } }
+            return Subs.firstSupported(ctx, subs)
         }
         for (s in subs) {
             val list = Subs.profiles(ctx, s.id).filter { it.supported }
@@ -80,24 +78,20 @@ object Control {
     }
 }
 
-class ControlActivity : Activity() {
+open class ControlActivity : Activity() {
+    protected open val own = false
+
     override fun onResume() {
         super.onResume()
         if (isFinishing) return
-        val r = runCatching { Control.run(this, intent) }.getOrDefault(Control.Result.NeedsApp)
+        val r = runCatching { Control.run(this, intent, own) }.getOrDefault(Control.Result.NeedsApp)
         if (r == Control.Result.NeedsApp) startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
 }
 
-class ShortcutActivity : Activity() {
-    override fun onResume() {
-        super.onResume()
-        if (isFinishing) return
-        val r = runCatching { Control.run(this, intent, own = true) }.getOrDefault(Control.Result.NeedsApp)
-        if (r == Control.Result.NeedsApp) startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        finish()
-    }
+class ShortcutActivity : ControlActivity() {
+    override val own = true
 }
 
 open class ControlReceiver : BroadcastReceiver() {

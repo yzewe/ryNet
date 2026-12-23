@@ -1,0 +1,82 @@
+[package]
+name = "rynet-desktop"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "ryNet desktop app"
+
+[[bin]]
+name = "rynet"
+path = "src/main.rs"
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030", "unstable-fontique-012", "software-renderer-systemfonts", "software-renderer-path"] }
+i-slint-renderer-software = { version = "=1.19.1", default-features = false }
+rv-tray = { path = "../core/rv-tray" }
+serde_json = "1.0.151"
+base64 = "0.23.1"
+flate2 = "1"
+regex-lite = "0.1"
+ring = "0.17.14"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
+qrcodegen = "1.8"
+arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.189"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rv-dbus = { path = "../core/rv-dbus" }
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
+[target.'cfg(windows)'.dependencies.rv-service]
+path = "../core/rv-service"
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinInet",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = "s"
+
+[profile.release.package]
+i-slint-renderer-software.opt-level = 3
+i-slint-backend-winit.opt-level = 3
+softbuffer.opt-level = 3
+zeno.opt-level = 3
+
+[workspace]
+
+[patch.crates-io]
+i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }

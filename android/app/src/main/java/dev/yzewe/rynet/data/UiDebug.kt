@@ -2,8 +2,6 @@ package dev.yzewe.rynet.data
 
 import android.content.Context
 import android.os.Build
-import java.io.File
-import java.time.Instant
 import org.json.JSONObject
 
 object UiDebug {
@@ -14,9 +12,7 @@ object UiDebug {
 
     fun log(ctx: Context, ev: String, vararg kv: Pair<String, Any?>) {
         if (!enabled) return
-        val o = JSONObject().put("t", Instant.now().toString()).put("ev", ev)
-        for ((k, v) in kv) o.put(k, v ?: JSONObject.NULL)
-        write(ctx, o)
+        write(ctx, Diag.line(ev, kv))
     }
 
     fun device(): Array<Pair<String, Any?>> = arrayOf(
@@ -27,10 +23,5 @@ object UiDebug {
     )
 
     @Synchronized
-    private fun write(ctx: Context, o: JSONObject) {
-        val dir = Diag.dir(ctx)
-        val f = File(dir, "ui.log")
-        if (f.length() > ROTATE_AT) f.renameTo(File(dir, "ui.1.log"))
-        f.appendText(o.toString() + "\n")
-    }
+    private fun write(ctx: Context, o: JSONObject) = Diag.append(ctx, "ui", ROTATE_AT, o)
 }

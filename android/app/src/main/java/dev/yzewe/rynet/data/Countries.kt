@@ -8,7 +8,7 @@ object Countries {
     private const val FILE = "countries.json"
     const val TTL_MS = 7 * 24 * 3600_000L
 
-    private fun all(ctx: Context): JSONObject = Store.read(ctx, FILE)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    private fun all(ctx: Context): JSONObject = Store.json(ctx, FILE) ?: JSONObject()
 
     fun endpoint(p: Profile): String = p.server ?: p.hosts.joinToString(",")
 
@@ -33,14 +33,14 @@ object Countries {
         known.forEach { (k, c) -> o.put(k, JSONObject().put("c", c.uppercase()).put("e", endpoints[k]).put("at", now)) }
         o.keys().asSequence().toList().filter { now - (o.optJSONObject(it)?.optLong("at") ?: 0) !in 0 until TTL_MS }.forEach(o::remove)
         Store.write(ctx, FILE, root.put(sub, o).toString())
-        if (changed) ctx.sendBroadcast(android.content.Intent(ACTION).setPackage(ctx.packageName))
+        if (changed) ctx.announce(ACTION)
     }
 
     @Synchronized
     fun clear(ctx: Context) {
         if (Store.read(ctx, FILE) == null) return
         Store.delete(ctx, FILE)
-        ctx.sendBroadcast(android.content.Intent(ACTION).setPackage(ctx.packageName))
+        ctx.announce(ACTION)
     }
 
     @Synchronized
@@ -52,9 +52,10 @@ object Countries {
     fun flags(ctx: Context, sub: String, profiles: List<Profile>): List<Profile> {
         val known = load(ctx, sub, endpoints(profiles))
         if (known.isEmpty()) return profiles
+        fun own(p: Profile) = known[p.remarks]?.let(::flag)?.takeIf { it.isNotEmpty() }
         return profiles.map { p ->
-            val members = p.members.takeIf { it.isNotEmpty() }?.map { m -> known[m.remarks]?.let(::flag)?.takeIf { it.isNotEmpty() }?.let { m.copy(flag = it) } ?: m }
-            val own = known[p.remarks]?.let(::flag)?.takeIf { it.isNotEmpty() }
+            val members = p.members.takeIf { it.isNotEmpty() }?.map { m -> own(m)?.let { m.copy(flag = it) } ?: m }
+            val own = own(p)
             if (own == null && members == null) p else p.copy(flag = own ?: p.flag, members = members ?: p.members)
         }
     }

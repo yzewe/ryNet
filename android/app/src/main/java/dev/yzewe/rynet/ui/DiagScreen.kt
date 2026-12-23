@@ -1,6 +1,5 @@
 package dev.yzewe.rynet.ui
 
-import android.content.Intent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,7 +29,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -119,12 +116,7 @@ fun DiagScreen(settings: Settings, vpnOn: Boolean, onChange: (Settings) -> Unit,
             }
             val zip = withContext(Dispatchers.IO) { runCatching { Diag.export(ctx, root) } }
             busy = false
-            zip.onSuccess {
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", it)
-                val send = Intent(Intent.ACTION_SEND).setType("application/zip")
-                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                ctx.startActivity(Intent.createChooser(send, ctx.getString(R.string.settings_diag_log_chooser)))
-            }.onFailure { note = it.message }
+            zip.onSuccess { ctx.shareFiles(listOf(it), ctx.getString(R.string.settings_diag_log_chooser), "application/zip") }.onFailure { note = it.message }
         }
     }
 
@@ -135,21 +127,18 @@ fun DiagScreen(settings: Settings, vpnOn: Boolean, onChange: (Settings) -> Unit,
                 listOf(
                     Item(
                         Glyph.Pulse,
-                        MaterialShapes.Cookie6Sided,
                         stringResource(R.string.settings_diag_verbose),
                         if (size > 0) bytes(res, size) else null,
                         settings.debugLog
                     ) { toggleLog() },
                     Item(
                         Glyph.Upload,
-                        MaterialShapes.Gem,
                         stringResource(R.string.settings_app_send_logs),
                         sentAt.takeIf { settings.sendLogs && it > 0 }?.let { stringResource(R.string.settings_diag_sent, time(it)) },
                         settings.sendLogs
                     ) { if (settings.sendLogs) onChange(settings.sendingLogs(false)) else confirmSend = true },
                     Item(
                         Glyph.Share,
-                        MaterialShapes.Cookie9Sided,
                         stringResource(R.string.settings_diag_share),
                         null,
                         action = true,
@@ -159,7 +148,6 @@ fun DiagScreen(settings: Settings, vpnOn: Boolean, onChange: (Settings) -> Unit,
                     ),
                     Item(
                         Glyph.Delete,
-                        MaterialShapes.Cookie7Sided,
                         stringResource(R.string.settings_diag_clear_log),
                         null,
                         action = true,
@@ -167,9 +155,7 @@ fun DiagScreen(settings: Settings, vpnOn: Boolean, onChange: (Settings) -> Unit,
                     ) { confirmClear = true }
                 )
             )
-            note?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, top = 12.dp))
-            }
+            NoteText(note)
         }
         item {
             ProfilingSection(
@@ -177,7 +163,6 @@ fun DiagScreen(settings: Settings, vpnOn: Boolean, onChange: (Settings) -> Unit,
                 extra = listOf(
                     Item(
                         Glyph.Grid,
-                        MaterialShapes.Cookie12Sided,
                         stringResource(R.string.settings_diag_ui_debug),
                         null,
                         settings.uiDebug
@@ -189,7 +174,7 @@ fun DiagScreen(settings: Settings, vpnOn: Boolean, onChange: (Settings) -> Unit,
             Header(stringResource(R.string.settings_diag_core))
             val (s, p) = live
             if (!vpnOn || s == null) {
-                Group(listOf(Item(Glyph.Power, MaterialShapes.Square, stringResource(R.string.settings_diag_state), stringResource(R.string.settings_diag_vpn_off), onClick = null)))
+                Group(listOf(Item(Glyph.Power, stringResource(R.string.settings_diag_state), stringResource(R.string.settings_diag_vpn_off), onClick = null)))
             } else {
                 Group(
                     emptyList(),

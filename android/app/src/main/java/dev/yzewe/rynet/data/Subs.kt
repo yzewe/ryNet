@@ -2,6 +2,7 @@ package dev.yzewe.rynet.data
 
 import android.content.Context
 import dev.yzewe.rynet.R
+import dev.yzewe.rynet.core.Native
 import dev.yzewe.rynet.widget.ToggleWidget
 import java.io.File
 import java.util.UUID
@@ -15,15 +16,16 @@ data class Sub(val id: String, val info: SubInfo, val name: String? = null, val 
 }
 
 data class Selection(val sub: String, val profile: String) {
-    companion object {
-        fun toJson(list: List<Selection>): org.json.JSONArray = org.json.JSONArray(list.map { org.json.JSONObject().put("sub", it.sub).put("profile", it.profile) })
+    fun into(o: JSONObject): JSONObject = o.put("sub", sub).put("profile", profile)
 
-        fun fromJson(a: org.json.JSONArray?): List<Selection> = (0 until (a?.length() ?: 0)).mapNotNull { i ->
-            val o = a!!.optJSONObject(i) ?: return@mapNotNull null
-            val sub = o.optString("sub").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            val profile = o.optString("profile").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            Selection(sub, profile)
-        }
+    companion object {
+        fun of(o: JSONObject): Selection? = Selection(o.optString("sub"), o.optString("profile")).takeIf { it.sub.isNotEmpty() && it.profile.isNotEmpty() }
+
+        fun any(o: JSONObject): Selection? = Selection(o.optString("sub"), o.optString("profile")).takeIf { it.sub.isNotEmpty() }
+
+        fun toJson(list: List<Selection>): JSONArray = JSONArray(list.map { it.into(JSONObject()) })
+
+        fun fromJson(a: JSONArray?): List<Selection> = a.objects().mapNotNull(::of)
     }
 }
 
@@ -36,22 +38,25 @@ object Subs {
     private const val NAMES = "sub-names.json"
     private const val SPLIT = "sub-split.json"
     private const val DEDUPE = "sub-dedupe.json"
+    private const val BEST = 5
 
-    private fun bodyFile(ctx: Context, id: String) = File(File(ctx.filesDir, "subs").apply { mkdirs() }, "$id.json")
+    internal fun file(ctx: Context, name: String) = File(File(ctx.filesDir, "subs").apply { mkdirs() }, name)
+
+    private fun bodyFile(ctx: Context, id: String) = file(ctx, "$id.json")
 
     fun list(ctx: Context): List<Sub> {
         migrate(ctx)
-        val arr = Store.read(ctx, INDEX)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return emptyList()
+        val saved = index.load(ctx) ?: return emptyList()
         val names = names(ctx)
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
-            runCatching {
-                val info = Subscription.fromJson(o.getJSONObject("info")).let { if (it.url == Local.URL) it.copy(title = Local.title(ctx)) else it }
-                val id = o.getString("id")
-                val name = names[id]?.takeIf { info.url != Local.URL }
-                if (name != null) Sub(id, info.copy(title = name), name, info.title) else Sub(id, info)
-            }.getOrNull()
+        return saved.map { (id, stored) ->
+            val info = if (stored.url == Local.URL) stored.copy(title = Local.title(ctx)) else stored
+            val name = names[id]?.takeIf { info.url != Local.URL }
+            if (name != null) Sub(id, info.copy(title = name), name, info.title) else Sub(id, info)
         }
+    }
+
+    private val index = Store.Cached(INDEX) { text ->
+        runCatching { JSONArray(text) }.getOrNull()?.objects()?.mapNotNull { o -> runCatching { o.getString("id") to Subscription.fromJson(o.getJSONObject("info")) }.getOrNull() }
     }
 
     private fun save(ctx: Context, subs: List<Sub>) {
@@ -65,9 +70,7 @@ object Subs {
         save(ctx, list(ctx).sortedBy { pos[it.id] ?: Int.MAX_VALUE })
     }
 
-    private fun names(ctx: Context): Map<String, String> = Store.read(ctx, NAMES)?.let { t ->
-        runCatching { JSONObject(t).let { o -> o.keys().asSequence().associateWith(o::optString).filterValues(String::isNotBlank) } }.getOrNull()
-    }.orEmpty()
+    private fun names(ctx: Context): Map<String, String> = Store.json(ctx, NAMES).texts()
 
     fun rename(ctx: Context, id: String, name: String?) {
         val all = names(ctx)
@@ -80,7 +83,7 @@ object Subs {
         val sub = list(ctx).firstOrNull { it.id == id } ?: throw IllegalStateException(ctx.getString(R.string.servers_sub_not_found))
         val url = withScheme(link)
         if (!sameUrl(url, sub.info.url) && !Local.isLocal(sub)) {
-            existing(ctx, url)?.takeIf { it.id != id }?.let { throw IllegalStateException(ctx.getString(R.string.servers_sub_already_added_name, it.info.title ?: ctx.getString(R.string.servers_untitled))) }
+            existing(ctx, url)?.takeIf { it.id != id }?.let { throw added(ctx, it) }
             fetch(ctx, url, id)
         }
         rename(ctx, id, name)
@@ -92,13 +95,37 @@ object Subs {
         (u.scheme.equals("https", true) || u.scheme.equals("http", true)) && !u.host.isNullOrBlank()
     }.getOrDefault(false)
 
-    fun body(ctx: Context, id: String): String? = bodyFile(ctx, id).takeIf { it.exists() }?.readText()
+    fun body(ctx: Context, id: String): String? = bodyFile(ctx, id).takeIf { it.exists() }?.text()
 
-    fun profiles(ctx: Context, id: String): List<Profile> = body(ctx, id)?.let { runCatching { Subscription.parse(it) }.getOrNull() }?.let { if (split(ctx, id)) Subscription.split(it) else it }
-        ?.let { Countries.flags(ctx, id, it) }?.let { if (dedupe(ctx, id)) Subscription.dedupe(it) else it } ?: emptyList()
+    fun servers(ctx: Context, id: String): List<Profile> {
+        Plugins.ensure(ctx)
+        return bodyFile(ctx, id).takeIf { it.exists() }?.let(Subscription::parse).orEmpty()
+    }
+
+    fun source(ctx: Context, id: String): String? = bodyFile(ctx, id).takeIf { it.exists() }?.path
+
+    fun rawProfile(ctx: Context, id: String, remarks: String?): String? = source(ctx, id)?.let { Native.rawProfile(it, remarks) }
+
+    internal fun geoTexts(ctx: Context, sub: Sub, body: () -> String? = { body(ctx, sub.id) }): Sequence<String> = sequence {
+        body()?.let { yield(it) }
+        sub.info.routing?.let { yield(GeoDat.localize(ctx, it)) }
+    }
+
+    fun profiles(ctx: Context, id: String): List<Profile> = runCatching { servers(ctx, id) }.getOrDefault(emptyList())
+        .let { if (split(ctx, id)) Subscription.split(it) else it }
+        .let { Countries.flags(ctx, id, it) }
+        .let { if (dedupe(ctx, id)) Subscription.dedupe(it) else it }
+
+    fun firstSupported(ctx: Context, subs: List<Sub> = list(ctx)): Selection? = subs.firstNotNullOfOrNull { s -> profiles(ctx, s.id).firstOrNull { it.supported }?.let { Selection(s.id, it.remarks) } }
+
+    fun best(ctx: Context, sel: Selection): List<Selection> {
+        if (sel.profile.isNotEmpty()) return listOf(sel)
+        val pings = Pings.forSub(ctx, sel.sub).results
+        return profiles(ctx, sel.sub).filter { it.supported }.sortedBy { pings[it.remarks]?.takeIf { ms -> ms >= 0 } ?: Int.MAX_VALUE }.take(BEST).map { Selection(sel.sub, it.remarks) }
+    }
 
     private fun ids(ctx: Context, file: String): Set<String> = Store.read(ctx, file)?.let { t ->
-        runCatching { JSONArray(t).let { a -> (0 until a.length()).map(a::getString).toSet() } }.getOrNull()
+        runCatching { JSONArray(t).strings().toSet() }.getOrNull()
     }.orEmpty()
 
     private fun setId(ctx: Context, file: String, id: String, on: Boolean) {
@@ -134,38 +161,36 @@ object Subs {
 
     fun existing(ctx: Context, url: String): Sub? = list(ctx).firstOrNull { sameUrl(it.info.url, url) }
 
+    private fun added(ctx: Context, sub: Sub) = IllegalStateException(ctx.getString(R.string.servers_sub_already_added_name, sub.info.title ?: ctx.getString(R.string.servers_untitled)))
+
     fun fetch(ctx: Context, link: String, id: String? = null): Sub {
         if (link == Local.URL) return list(ctx).first { it.id == Local.ID }
         val url = withScheme(link)
-        if (id == null) existing(ctx, url)?.let { throw IllegalStateException(ctx.getString(R.string.servers_sub_already_added_name, it.info.title ?: ctx.getString(R.string.servers_untitled))) }
+        if (id == null) existing(ctx, url)?.let { throw added(ctx, it) }
         val (info, text) = Subscription.download(ctx, url)
-        if (id == null) existing(ctx, info.url)?.let { throw IllegalStateException(ctx.getString(R.string.servers_sub_already_added_name, it.info.title ?: ctx.getString(R.string.servers_untitled))) }
+        if (id == null) existing(ctx, info.url)?.let { throw added(ctx, it) }
         val sub = Sub(id ?: UUID.randomUUID().toString(), info)
-        val tmp = File(bodyFile(ctx, sub.id).path + ".tmp")
-        tmp.writeText(text)
-        tmp.renameTo(bodyFile(ctx, sub.id))
+        bodyFile(ctx, sub.id).replaceText(text)
         val all = list(ctx).filter { it.id != sub.id } + sub
         save(ctx, all.sortedBy { s -> list(ctx).indexOfFirst { it.id == s.id }.let { if (it < 0) Int.MAX_VALUE else it } })
         val extras = Extras.run.submit {
             runCatching { info.routing?.let { GeoDat.update(ctx, it) } }
-            runCatching { Geo.update(ctx, text + "\n" + info.routing?.let { GeoDat.localize(ctx, it) }.orEmpty() + "\n" + Settings.load(ctx).effectiveRules()) }
+            runCatching { Geo.update(ctx, geoTexts(ctx, sub) { text }) }
             runCatching { if (Plugins.idOf(url) == null && (id == null || !SubIcon.fresh(ctx, sub.id))) SubIcon.fetch(ctx, sub.id, info) }
         }
         if (id == null) runCatching { extras.get(EXTRAS_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
         return sub
     }
 
-    private const val EXTRAS_WAIT_MS = 20_000L
+    internal const val EXTRAS_WAIT_MS = 20_000L
 
-    private object Extras {
+    internal object Extras {
         val run: java.util.concurrent.ExecutorService =
-            java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "rynet-sub-extras").apply { isDaemon = true } }
+            java.util.concurrent.Executors.newSingleThreadExecutor(daemon("rynet-sub-extras"))
     }
 
     fun import(ctx: Context, sub: Sub, body: String) {
-        val tmp = File(bodyFile(ctx, sub.id).path + ".tmp")
-        tmp.writeText(body)
-        tmp.renameTo(bodyFile(ctx, sub.id))
+        bodyFile(ctx, sub.id).replaceText(body)
         val old = list(ctx)
         val same = old.filter { it.id == sub.id || it.info.url == sub.info.url }
         same.filter { it.id != sub.id }.forEach {
@@ -201,13 +226,13 @@ object Subs {
 
     fun active(ctx: Context): Selection? = if (Settings.load(ctx).autoSelect) AutoSelect.load(ctx)?.chosen ?: selection(ctx) else selection(ctx)
 
-    private fun lastAll(ctx: Context): JSONObject = Store.read(ctx, LAST)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    private fun lastAll(ctx: Context): JSONObject = Store.json(ctx, LAST) ?: JSONObject()
 
     fun last(ctx: Context, sub: String): String? = lastAll(ctx).optString(sub).takeIf { it.isNotEmpty() }
 
     fun select(ctx: Context, sel: Selection) {
         val prev = selection(ctx)
-        Store.write(ctx, SELECTION, JSONObject().put("sub", sel.sub).put("profile", sel.profile).toString())
+        Store.write(ctx, SELECTION, sel.into(JSONObject()).toString())
         val all = lastAll(ctx)
         val keepPrev = prev != null && prev.sub != sel.sub && !all.has(prev.sub)
         if (keepPrev) all.put(prev!!.sub, prev.profile)

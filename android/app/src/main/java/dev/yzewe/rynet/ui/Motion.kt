@@ -4,7 +4,6 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VectorConverter
@@ -17,7 +16,6 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -28,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -83,19 +80,15 @@ object Springs {
     internal const val MIN_VISIBLE_PRESS_MS = 90L
 }
 
-object PressIndication : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, sink = true)
-    override fun equals(other: Any?): Boolean = other === this
-    override fun hashCode(): Int = javaClass.hashCode()
+private data class Press(val sink: Boolean) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, sink)
 }
+
+val PressIndication: IndicationNodeFactory = Press(sink = true)
+
+val PressGlow: IndicationNodeFactory = Press(sink = false)
 
 private const val FOCUS_ALPHA = 0.22f
-
-object PressGlow : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, sink = false)
-    override fun equals(other: Any?): Boolean = other === this
-    override fun hashCode(): Int = javaClass.hashCode()
-}
 
 private class PressNode(private val source: InteractionSource, private val sink: Boolean) :
     Modifier.Node(),
@@ -233,41 +226,23 @@ fun Modifier.enter(index: Int, since: Long = -1L): Modifier {
     }
 }
 
-val LocalBarCover = staticCompositionLocalOf { 0.dp }
-
-val LocalEdgeBelow = staticCompositionLocalOf { true }
-
-fun Modifier.scrollEdge(state: LazyGridState, key: Any): Modifier = composed {
-    val edge = with(LocalDensity.current) { 96.dp.toPx() }
-    val cover = with(LocalDensity.current) { LocalBarCover.current.toPx() }
-    val fadeBelow = LocalEdgeBelow.current
-    graphicsLayer {
-        val info = state.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return@graphicsLayer
-        val h = item.size.height.toFloat()
-        val top = item.offset.y.toFloat()
-        val bottom = top + h
-        val below = if (!fadeBelow) 1f else ((info.viewportEndOffset - cover - top) / (edge + h)).coerceIn(0f, 1f)
-        val scrolled = if (state.firstVisibleItemIndex > 0) 1f else (state.firstVisibleItemScrollOffset / edge).coerceIn(0f, 1f)
-        val above = 1f - scrolled * (1f - ((bottom - info.viewportStartOffset) / (edge + h)).coerceIn(0f, 1f))
-        val k = FastOutSlowInEasing.transform(minOf(below, above))
-        val sc = 0.86f + 0.14f * k
-        scaleX = sc
-        scaleY = sc
-        alpha = 0.35f + 0.65f * k
-    }
-}
-
 fun Modifier.remoteFocus(source: InteractionSource, shape: Shape, inward: Boolean = false): Modifier = composed {
     val focused by source.collectIsFocusedAsState()
     val alpha by animateFloatAsState(if (focused) 1f else 0f, Springs.effects(), label = "remoteFocus")
     val ring = MaterialTheme.colorScheme.secondary
+    val gap = MaterialTheme.colorScheme.surface
     drawWithContent {
         drawContent()
         if (alpha == 0f) return@drawWithContent
         val w = 3.dp.toPx()
         val d = if (inward) -w / 2 else 2.dp.toPx() + w / 2
         val outline = shape.createOutline(Size(size.width + 2 * d, size.height + 2 * d), layoutDirection, this)
+        if (inward) {
+            val g = 2.dp.toPx()
+            val i = w + g / 2
+            val inner = shape.createOutline(Size(size.width - 2 * i, size.height - 2 * i), layoutDirection, this)
+            translate(i, i) { drawOutline(inner, gap.copy(alpha = alpha), style = Stroke(g)) }
+        }
         translate(-d, -d) { drawOutline(outline, ring.copy(alpha = alpha), style = Stroke(w)) }
     }
 }

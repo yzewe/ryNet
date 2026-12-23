@@ -1,0 +1,787 @@
+import { Theme, L, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Opt, Solid } from "types.slint";
+import { Art } from "state.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export component T inherits Text {
+    color: Theme.text;
+    font-size: Theme.size;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Icon inherits Text {
+    in property <length> size: Theme.fluent ? 16px : 18px;
+    width: root.size;
+    height: root.size;
+    color: Theme.fluent ? Theme.text : Theme.text2;
+    font-family: Theme.glyphs;
+    font-size: root.size;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    accessible-role: none;
+    animate color { duration: Motion.short; easing: Motion.fade; }
+}
+
+export component Pic inherits Rectangle {
+    in property <length> size: Theme.fluent ? 16px : 18px;
+    in property <string> icon;
+    in property <color> tint: Theme.fluent ? Theme.text : Theme.text2;
+    property <string> path: Art.service(root.icon);
+    width: root.size;
+    height: root.size;
+    if root.path == "": Icon { size: root.size; text: root.icon; color: root.tint; }
+    if root.path != "": Path { x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px; viewbox-width: 24; viewbox-height: 24; commands: root.path; fill: root.tint; }
+}
+
+export component Glyph inherits Rectangle {
+    in property <length> size;
+    in property <string> text;
+    in property <color> tint;
+    in property <bool> filled;
+    property <Solid> solid: root.filled && Icons.system ? Art.solid(root.text) : { text: root.text, own: root.filled };
+    width: root.size;
+    height: root.size;
+    Icon { size: root.size; text: root.solid.text; color: root.tint; font-family: root.solid.own ? "ryNet Icons Filled" : Theme.glyphs; }
+}
+
+export component Enter inherits Rectangle {
+    in property <length> dx;
+    in property <length> dy;
+    in property <duration> time: Motion.long;
+    in property <bool> still;
+    property <bool> up;
+    property <float> t: root.up ? 1 : 0;
+    property <float> a: root.up ? 1 : 0;
+    animate t { duration: root.time; easing: Motion.glide; }
+    animate a { duration: root.time * 0.6; easing: Motion.fade; }
+    init => { if (root.still) { root.up = true; } }
+    Timer { interval: 1ms; running: !root.up; triggered => { root.up = true; } }
+    Rectangle {
+        x: root.dx * (1 - root.t);
+        y: root.dy * (1 - root.t);
+        width: root.width;
+        height: root.height;
+        opacity: root.a;
+        @children
+    }
+}
+
+export component Grow inherits Rectangle {
+    in property <bool> on: true;
+    in property <bool> fresh;
+    property <bool> up;
+    property <float> t: root.up && root.on ? 1 : 0;
+    animate t { duration: root.on ? Motion.mid : 220ms; easing: root.on ? Motion.glide : Motion.fade; }
+    init => { if (!root.fresh || root.t < 1) { root.up = true; } }
+    height: inner.preferred-height * root.t;
+    clip: root.t < 1;
+    inner := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: self.preferred-height;
+        opacity: root.t;
+        visible: root.t > 0;
+        @children
+    }
+}
+
+export component Swap inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.text;
+    in property <length> size: Theme.size;
+    in property <int> weight: 400;
+    property <string> a;
+    property <string> b;
+    property <bool> second;
+    preferred-height: max(first.preferred-height, other.preferred-height);
+    min-height: self.preferred-height;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    init => { root.a = root.text; }
+    changed text => {
+        if (root.second) { root.a = root.text; } else { root.b = root.text; }
+        root.second = !root.second;
+    }
+    first := T { width: 100%; height: 100%; text: root.a; font-size: root.size; font-weight: root.weight; color: root.tint; horizontal-alignment: center; accessible-role: none; opacity: root.second ? 0 : 1; animate opacity { delay: root.second ? 0ms : 70ms; duration: root.second ? 90ms : 220ms; easing: Motion.fade; } animate color { duration: 200ms; } }
+    other := T { width: 100%; height: 100%; text: root.b; font-size: root.size; font-weight: root.weight; color: root.tint; horizontal-alignment: center; accessible-role: none; opacity: root.second ? 1 : 0; animate opacity { delay: root.second ? 70ms : 0ms; duration: root.second ? 220ms : 90ms; easing: Motion.fade; } animate color { duration: 200ms; } }
+}
+
+export component Shade inherits Rectangle {
+    in property <length> radius;
+    if !Theme.fluent: Rectangle {
+        border-radius: root.radius;
+        background: Theme.menu;
+        drop-shadow-offset-y: 5px;
+        drop-shadow-blur: 22px;
+        drop-shadow-color: Theme.shade;
+    }
+}
+
+export component Card inherits Rectangle {
+    in property <bool> high;
+    background: Theme.card;
+    drop-shadow-offset-y: Theme.fluent ? 0px : root.high ? 3px : 1px;
+    drop-shadow-blur: Theme.fluent ? 0px : root.high ? 12px : 4px;
+    drop-shadow-color: Theme.fluent ? transparent : root.high ? Theme.haze : Theme.shade;
+}
+
+export component Digits inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tint: Theme.text2;
+    in property <length> size: Theme.size;
+    in property <int> weight: 400;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    alignment: center;
+    zero := T { visible: false; width: 0px; text: "0"; font-size: root.size; font-weight: root.weight; accessible-role: none; }
+    for c in Art.letters(root.text): T { width: c.is-float() ? zero.preferred-width : self.preferred-width; horizontal-alignment: center; text: c; font-size: root.size; font-weight: root.weight; color: root.tint; overflow: clip; accessible-role: none; }
+}
+
+component Ring inherits Rectangle {
+    in property <length> radius: Theme.radius;
+    property <length> out: Theme.fluent ? 3px : 2px;
+    Rectangle {
+        x: -root.out;
+        y: -root.out;
+        width: parent.width + 2 * root.out;
+        height: parent.height + 2 * root.out;
+        border-radius: root.radius + root.out;
+        border-width: 2px;
+        border-color: Theme.fluent ? Theme.text : Theme.accent;
+    }
+}
+
+export component Press inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> secondary: false;
+    in property <string> label;
+    in property <length> ring: Theme.radius;
+    out property <bool> hot: ta.has-hover && root.enabled;
+    out property <bool> down: ta.pressed;
+    in property <bool> drags;
+    property <bool> pulled;
+    callback clicked();
+    callback asked(length, length);
+    callback grabbed(length);
+    callback dragged(length);
+    callback dropped();
+    callback nudged(int);
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            if (root.drags && e.modifiers.alt && (e.text == Key.UpArrow || e.text == Key.DownArrow)) {
+                root.nudged(e.text == Key.UpArrow ? -1 : 1);
+                return accept;
+            }
+            if (e.text == Key.Menu && root.secondary) {
+                root.asked(root.width / 2, root.height / 2);
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: Theme.hand;
+        clicked => { if (!root.pulled) { root.clicked(); } }
+        moved => {
+            if (root.drags && !root.pulled && abs((self.mouse-y - self.pressed-y) / 1px) > 6) {
+                root.pulled = true;
+                root.grabbed(self.pressed-y);
+            }
+            if (root.pulled) { root.dragged(self.absolute-position.y + self.mouse-y); }
+        }
+        pointer-event(e) => {
+            if (root.drags && e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.pulled = false; }
+            if (root.pulled && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)) { root.dropped(); }
+            if (root.secondary && e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                root.asked(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+    @children
+    if fs.has-focus: Ring { radius: root.ring; }
+}
+
+export component Plate inherits Rectangle {
+    in property <bool> hot;
+    in property <bool> down;
+    in property <bool> main;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: root.main ? Theme.accent.transparentize(root.down ? 0.2 : root.hot ? 0.1 : 0) : Theme.rim;
+    background: root.main ? (root.down ? Theme.accent.transparentize(0.2) : root.hot ? Theme.accent.transparentize(0.1) : Theme.accent)
+        : root.down ? Theme.ctl-down : root.hot ? Theme.ctl-hot : Theme.ctl;
+    animate background { duration: Theme.quick; }
+    if !root.down: Rectangle { x: 3px; y: parent.height - 1px; width: parent.width - 6px; height: 1px; background: root.main ? #00000024 : Theme.foot; }
+}
+
+export component Pill inherits Rectangle {
+    width: 3px;
+    height: 16px;
+    border-radius: 1.5px;
+    background: Theme.accent;
+}
+
+export component Btn inherits Press {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> kind: "soft";
+    property <bool> bare: root.kind == "flat";
+    property <color> fg: root.kind == "main" ? Theme.on-accent : root.kind == "bad" ? Theme.bad : root.bare ? Theme.accent : Theme.text;
+    label: root.text;
+    height: 32px;
+    border-radius: Theme.radius;
+    border-width: root.kind == "line" && !Theme.fluent ? 1px : 0px;
+    border-color: Theme.line;
+    opacity: root.enabled ? 1 : 0.45;
+    background: Theme.fluent ? (root.bare && root.hot ? (root.down ? Theme.faint-down : Theme.faint) : transparent)
+        : root.kind == "main" ? (root.down ? Theme.accent.mix(Theme.on-accent, 0.84) : root.hot ? Theme.accent.mix(Theme.on-accent, 0.92) : Theme.accent)
+        : root.kind == "bad" ? (root.down ? Theme.bad-soft.mix(Theme.bad, 0.84) : root.hot ? Theme.bad-soft.mix(Theme.bad, 0.92) : Theme.bad-soft)
+        : root.kind == "soft" ? (root.down ? Theme.text.with-alpha(0.18) : root.hot ? Theme.text.with-alpha(0.13) : Theme.text.with-alpha(0.08))
+        : root.down ? Theme.press : root.hot ? Theme.plain : transparent;
+    animate background, opacity { duration: Motion.short; easing: Motion.fade; }
+    if Theme.fluent && !root.bare: Plate { hot: root.hot; down: root.down; main: root.kind == "main"; }
+    HorizontalLayout {
+        padding-left: root.text == "" ? 7px : Theme.fluent ? 12px : 14px;
+        padding-right: root.text == "" ? 7px : Theme.fluent ? 12px : 14px;
+        spacing: Theme.fluent ? 8px : 7px;
+        alignment: center;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon { text: root.icon; color: root.fg; }
+        }
+        if root.text != "": T { text: root.text; color: root.fg; font-weight: Theme.fluent ? 400 : 500; }
+    }
+}
+
+export global Hint {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> top;
+    in-out property <length> bottom;
+}
+
+export component Tip {
+    in property <string> text;
+    in property <bool> hot;
+    in property <length> half;
+    in property <length> tall;
+    property <bool> armed;
+    changed hot => {
+        root.armed = root.hot && root.text != "";
+        Hint.text = "";
+    }
+    Timer {
+        interval: 500ms;
+        running: root.armed;
+        triggered => {
+            root.armed = false;
+            Hint.x = root.absolute-position.x + root.half;
+            Hint.top = root.absolute-position.y;
+            Hint.bottom = root.absolute-position.y + root.tall;
+            Hint.text = root.text;
+        }
+    }
+}
+
+export component HintView inherits Rectangle {
+    in property <length> room-x;
+    in property <length> room-y;
+    property <string> said;
+    property <string> now: Hint.text;
+    changed now => { if (self.now != "") { root.said = self.now; } }
+    visible: self.opacity > 0;
+    opacity: Hint.text != "" ? 1 : 0;
+    animate opacity { duration: Hint.text != "" ? Motion.short : 80ms; easing: Motion.fade; }
+    width: words.preferred-width + 16px;
+    height: words.preferred-height + 12px;
+    x: max(6px, min(root.room-x - self.width - 6px, Hint.x - self.width / 2));
+    y: Hint.bottom + 6px + self.height > root.room-y ? Hint.top - self.height - 6px : Hint.bottom + 6px;
+    border-radius: Theme.fluent ? 4px : 8px;
+    border-width: Theme.fluent ? 1px : 0px;
+    border-color: Theme.edge;
+    background: Theme.fluent ? Theme.menu : Theme.text;
+    words := T { x: 8px; y: 6px; text: root.said; font-size: 12px; color: Theme.fluent ? Theme.text : Theme.bg; }
+}
+
+export component IconBtn inherits Press {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> on: false;
+    in property <bool> bad: false;
+    in property <length> glyph: Theme.fluent ? 16px : 18px;
+    label: root.tip;
+    width: 32px;
+    height: 32px;
+    border-radius: Theme.radius;
+    opacity: root.enabled ? 1 : 0.4;
+    background: root.down ? Theme.press : root.on ? Theme.chosen : root.hot ? Theme.plain : transparent;
+    animate background, opacity { duration: Motion.short; easing: Motion.fade; }
+    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: root.glyph; text: root.icon; color: root.bad ? Theme.bad : root.on ? (Theme.fluent ? Theme.accent : Theme.text) : Theme.fluent ? Theme.text : Theme.text2; }
+    if root.tip != "": Tip { x: 0px; y: 0px; width: 0px; height: 0px; text: root.tip; hot: root.hot && !root.down; half: root.width / 2; tall: root.height; }
+}
+
+component Round inherits Path {
+    in property <float> cx;
+    in property <float> cy;
+    in property <float> r;
+    MoveTo { x: root.cx - root.r; y: root.cy; }
+    ArcTo { x: root.cx + root.r; y: root.cy; radius-x: root.r; radius-y: root.r; sweep: true; }
+    ArcTo { x: root.cx - root.r; y: root.cy; radius-x: root.r; radius-y: root.r; sweep: true; }
+    Close { }
+}
+
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <bool> hot;
+    in property <bool> down;
+    property <float> at: root.on ? 1 : 0;
+    property <float> r: root.down ? 14 : root.on ? 12 : 8;
+    property <float> halo: root.down ? 0.12 : root.hot ? 0.08 : 0;
+    property <color> track: root.on ? Theme.accent : Theme.fluent ? Theme.alt : Theme.sel;
+    property <color> edge: root.on ? Theme.accent : Theme.fluent ? Theme.strong : Theme.text3;
+    property <color> knob: root.on ? Theme.on-accent : Theme.fluent ? Theme.text2 : Theme.text3;
+    animate track, edge, knob { duration: 200ms; easing: Motion.fade; }
+    animate at { duration: Theme.fluent ? 180ms : 420ms; easing: Theme.fluent ? Motion.move : cubic-bezier(0.34, 1.36, 0.36, 1); }
+    animate r { duration: root.down ? 120ms : 300ms; easing: Motion.glide; }
+    animate halo { duration: 180ms; easing: Motion.fade; }
+    width: Theme.fluent ? 40px : 52px;
+    height: Theme.fluent ? 20px : 32px;
+    if Theme.fluent: Rectangle {
+        property <length> tall: root.hot || root.down ? 14px : 12px;
+        property <length> long: root.down ? 17px : self.tall;
+        animate tall, long { duration: 160ms; easing: Motion.glide; }
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: root.edge;
+        background: root.track;
+        Rectangle {
+            x: 10px + 20px * root.at - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            width: parent.long;
+            height: parent.tall;
+            border-radius: self.height / 2;
+            background: root.knob;
+        }
+    }
+    if !Theme.fluent: Rectangle {
+        border-radius: 16px;
+        border-width: 2px;
+        border-color: root.edge;
+        background: root.track;
+        Round { x: -4px; y: -4px; width: 60px; height: 40px; viewbox-width: 60; viewbox-height: 40; cx: 20 + 20 * root.at; cy: 20; r: 19.5; fill: (root.on ? Theme.accent : Theme.text).with-alpha(root.halo); }
+        Round { x: 0px; y: 0px; width: 52px; height: 32px; viewbox-width: 52; viewbox-height: 32; cx: 16 + 20 * root.at; cy: 16; r: root.r; fill: root.knob; }
+    }
+}
+
+export component Mark inherits Rectangle {
+    in property <bool> on;
+    in property <bool> round;
+    property <length> d: Theme.fluent ? 20px : 18px;
+    property <length> dot: !root.on ? 0px : Theme.fluent ? 10px : 8px;
+    width: root.d;
+    height: root.d;
+    border-radius: root.round ? root.d / 2 : Theme.fluent ? 4px : 5px;
+    border-width: root.on ? 0px : Theme.fluent ? 1px : 2px;
+    border-color: Theme.fluent ? Theme.strong : Theme.text3;
+    background: root.on ? Theme.accent : Theme.fluent ? Theme.alt : Theme.accent.with-alpha(0);
+    animate background { duration: Motion.short; easing: Motion.fade; }
+    animate dot { duration: Motion.mid; easing: Motion.snap; }
+    if !root.round: Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: Theme.fluent ? 12px : 16px; text: Icons.check; color: Theme.on-accent; opacity: root.on ? 1 : 0; animate opacity { duration: Motion.short; easing: Motion.fade; } }
+    if root.round: Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: root.dot; height: root.dot; border-radius: root.dot / 2; background: Theme.on-accent; }
+}
+
+export component Seg inherits Rectangle {
+    in property <[Opt]> opts;
+    in property <int> at;
+    in property <bool> enabled: true;
+    callback picked(int);
+    property <int> count: max(1, root.opts.length);
+    property <length> need;
+    property <length> cell: root.width / root.count;
+    property <int> seen;
+    property <bool> right;
+    property <bool> live;
+    property <float> head;
+    property <float> tail;
+    animate head { duration: !root.live ? 0ms : root.right ? 380ms : 260ms; easing: Motion.glide; }
+    animate tail { duration: !root.live ? 0ms : root.right ? 260ms : 380ms; easing: Motion.glide; }
+    function put() {
+        if (root.at >= 0) {
+            root.right = root.at > root.seen;
+            root.seen = root.at;
+            root.head = root.at;
+            root.tail = root.at + 1;
+        }
+    }
+    init => { root.put(); }
+    changed at => { root.live = true; root.put(); }
+    preferred-width: root.count * root.need;
+    min-width: 0px;
+    height: 32px;
+    border-radius: Theme.fluent ? Theme.radius : 10px;
+    border-width: Theme.fluent ? 1px : 0px;
+    border-color: Theme.rim;
+    background: Theme.fluent ? Theme.alt : Theme.fill;
+    thumb := Rectangle {
+        x: root.head * root.cell;
+        y: 0px;
+        width: (root.tail - root.head) * root.cell;
+        height: 100%;
+        opacity: root.at >= 0 ? 1 : 0;
+        animate opacity { duration: Motion.short; easing: Motion.fade; }
+        if Theme.fluent: Plate { }
+        if Theme.fluent: Pill { x: (parent.width - 16px) / 2; y: parent.height - 3px; width: 16px; height: 3px; }
+        if !Theme.fluent: Rectangle { x: 3px; y: 3px; width: parent.width - 6px; height: parent.height - 6px; border-radius: 7px; background: Theme.lift; drop-shadow-offset-y: 1px; drop-shadow-blur: 3px; drop-shadow-color: Theme.shade; }
+    }
+    for o[i] in root.opts: one := Press {
+        property <bool> on: i == root.at;
+        property <length> want: words.preferred-width + 26px;
+        init => { root.need = max(root.need, self.want); }
+        changed want => { root.need = max(root.need, self.want); }
+        x: i * root.cell;
+        width: root.cell;
+        height: root.height;
+        label: o.text;
+        enabled: root.enabled;
+        ring: Theme.fluent ? 4px : 7px;
+        clicked => { root.picked(i); }
+        Rectangle { x: 3px; y: 3px; width: parent.width - 6px; height: parent.height - 6px; border-radius: Theme.fluent ? 3px : 7px; background: one.on || !one.hot ? Theme.text.with-alpha(0) : one.down ? Theme.press : Theme.plain; animate background { duration: Motion.short; easing: Motion.fade; } }
+        words := T { x: 6px; width: parent.width - 12px; height: 100%; text: o.text; horizontal-alignment: center; font-weight: Theme.fluent ? 400 : 500; color: one.on ? Theme.text : Theme.text2; animate color { duration: 220ms; easing: Motion.fade; } }
+    }
+}
+
+export component Chip inherits Press {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> on;
+    in property <bool> removable;
+    in property <bool> tab;
+    in property <bool> big;
+    in property <bool> add;
+    callback removed();
+    label: root.text;
+    height: !root.big ? 28px : Theme.fluent ? 32px : 36px;
+    border-radius: root.big && !Theme.fluent ? 12px : Theme.radius;
+    property <color> base: root.on ? Theme.accent : root.add ? Theme.soft : Theme.card;
+    background: Theme.fluent ? transparent : root.big ? (root.down ? root.base.mix(root.fg, 0.86) : root.hot ? root.base.mix(root.fg, 0.93) : root.base) : root.on ? Theme.soft : root.down ? Theme.press : root.hot ? Theme.chosen : root.tab ? Theme.text.with-alpha(0) : Theme.fill;
+    animate background, opacity { duration: Motion.short; easing: Motion.fade; }
+    opacity: root.enabled ? 1 : 0.45;
+    property <color> fg: Theme.fluent ? (root.on ? Theme.on-accent : Theme.text) : root.big ? (root.on ? Theme.on-accent : root.add ? Theme.on-soft : Theme.text) : root.on ? Theme.on-soft : Theme.text2;
+    if Theme.fluent: Plate { hot: root.hot; down: root.down; main: root.on; }
+    HorizontalLayout {
+        padding-left: root.text == "" ? 4px : root.big ? 12px : 10px;
+        padding-right: root.text == "" ? 4px : root.removable ? (root.big ? 6px : 4px) : root.big ? 14px : 10px;
+        spacing: root.big ? 8px : 6px;
+        alignment: center;
+        if root.icon != "": VerticalLayout { alignment: center; Pic { size: 16px; icon: root.icon; tint: root.fg; } }
+        if root.text != "": T { text: root.text; font-weight: Theme.fluent ? 400 : 500; color: root.fg; }
+        if root.removable: VerticalLayout {
+            alignment: center;
+            Press { width: 20px; height: 20px; border-radius: 4px; background: self.hot ? Theme.chosen : transparent; clicked => { root.removed(); } Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: Theme.fluent ? 10px : 14px; text: Icons.close; color: root.fg; } }
+        }
+    }
+}
+
+export component ChipBar inherits Flickable {
+    height: 28px;
+    mouse-drag-pan-enabled: true;
+    content-width: max(self.width, chips.preferred-width);
+    content-height: self.height;
+    chips := HorizontalLayout {
+        x: 0px;
+        spacing: 5px;
+        alignment: start;
+        @children
+    }
+}
+
+export component Spinner inherits Rectangle {
+    in property <length> size: 18px;
+    in property <color> tint: Theme.accent;
+    in property <float> sweep: 0.25;
+    in property <length> thick: 2px;
+    width: root.size;
+    height: root.size;
+    property <angle> a: 360deg * mod(animation-tick() / 1000ms, 1);
+    property <angle> b: root.a + 360deg * root.sweep;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: root.tint;
+        stroke-width: root.thick;
+        MoveTo { x: 50 + 44 * cos(root.a); y: 50 + 44 * sin(root.a); }
+        ArcTo { x: 50 + 44 * cos(root.b); y: 50 + 44 * sin(root.b); radius-x: 44; radius-y: 44; sweep: true; large-arc: root.sweep > 0.5; }
+    }
+}
+
+export component Input inherits Rectangle {
+    in property <string> value;
+    in property <string> hint;
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> multi;
+    in property <bool> secret;
+    in property <bool> mono;
+    in property <bool> bad;
+    in property <bool> auto-focus;
+    in property <bool> clear;
+    out property <string> text <=> input.text;
+    callback edited(string);
+    callback accepted();
+    forward-focus: input;
+    property <string> seen: root.value;
+    changed seen => { if (input.text != root.seen) { input.text = root.seen; input.set-selection-offsets(1000000000, 1000000000); } }
+    init => {
+        input.text = root.value;
+        if (root.auto-focus) {
+            input.focus();
+            if (!root.multi) { input.select-all(); }
+        }
+    }
+    property <bool> left: root.icon != "" && !Theme.fluent;
+    property <length> wipe: root.clear && input.text != "" ? 30px : 0px;
+    property <length> tail: Theme.fluent && root.icon != "" ? 28px : 0px;
+    height: root.multi ? 160px : 34px;
+    border-radius: Theme.radius;
+    border-width: Theme.fluent ? 1px : 2px;
+    border-color: root.bad ? Theme.bad : Theme.fluent ? Theme.rim : input.has-focus ? Theme.accent : Theme.accent.with-alpha(0);
+    animate border-color { duration: Motion.short; easing: Motion.fade; }
+    background: !Theme.fluent ? Theme.fill : input.has-focus ? (Theme.dark ? #1e1e1eb3 : #ffffff) : Theme.ctl;
+    accessible-role: text-input;
+    accessible-label: root.label != "" ? root.label : root.hint;
+    accessible-value: root.secret ? "" : input.text;
+    if Theme.fluent: Rectangle { x: 2px; y: parent.height - self.height; width: parent.width - 4px; height: input.has-focus ? 2px : 1px; border-radius: 1px; background: root.bad ? Theme.bad : input.has-focus ? Theme.accent : Theme.strong; }
+    if root.icon != "": Icon { x: root.left ? 9px : parent.width - 26px; y: (parent.height - self.height) / 2; size: Theme.fluent ? 14px : 18px; text: root.icon; color: Theme.fluent ? Theme.text2 : Theme.text3; }
+    flick := Flickable {
+        x: root.left ? 34px : 11px;
+        y: root.multi ? 8px : 0px;
+        width: parent.width - self.x - max(11px, root.wipe + root.tail + 4px);
+        height: parent.height - (root.multi ? 16px : 0px);
+        mouse-drag-pan-enabled: false;
+        content-width: root.multi ? self.width : max(self.width, input.preferred-width + 2px);
+        content-height: root.multi ? max(self.height, input.preferred-height) : self.height;
+        input := TextInput {
+            accessible-role: none;
+            width: flick.content-width;
+            height: flick.content-height;
+            color: Theme.text;
+            font-size: Theme.size;
+            font-family: root.mono ? Theme.mono : "";
+            single-line: !root.multi;
+            input-type: root.secret ? InputType.password : InputType.text;
+            wrap: root.multi ? word-wrap : no-wrap;
+            vertical-alignment: root.multi ? top : center;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+            cursor-position-changed(p) => {
+                if (p.x + flick.content-x < 0px) { flick.content-x = min(0px, -p.x); }
+                else if (p.x + flick.content-x > flick.width - 2px) { flick.content-x = flick.width - 2px - p.x; }
+                if (root.multi) {
+                    if (p.y + flick.content-y < 0px) { flick.content-y = -p.y; }
+                    else if (p.y + flick.content-y > flick.height - 18px) { flick.content-y = flick.height - 18px - p.y; }
+                }
+            }
+        }
+    }
+    if input.text == "" && root.hint != "": T {
+        x: flick.x;
+        y: root.multi ? 8px : 0px;
+        width: flick.width;
+        height: root.multi ? self.preferred-height : parent.height;
+        vertical-alignment: root.multi ? top : center;
+        text: root.hint;
+        accessible-role: none;
+        wrap: root.multi ? word-wrap : no-wrap;
+        color: Theme.text3;
+        font-family: root.mono ? Theme.mono : "";
+    }
+    if root.clear && input.text != "": IconBtn {
+        x: parent.width - 31px - root.tail;
+        y: 3px;
+        width: 28px;
+        height: 28px;
+        glyph: Theme.fluent ? 12px : 16px;
+        icon: Icons.close;
+        label: L.t("Очистить", "Clear");
+        clicked => { input.text = ""; root.edited(""); input.focus(); }
+    }
+}
+
+export component Steps inherits Rectangle {
+    in property <int> count;
+    in property <int> at;
+    in property <bool> enabled: true;
+    property <int> drag: -1;
+    property <int> now: root.drag >= 0 ? root.drag : root.at;
+    out property <int> shown: root.now;
+    callback picked(int);
+    callback moved(int);
+    height: Theme.fluent ? 24px : 44px;
+    min-width: 120px;
+    property <length> step: (root.width - 16px) / max(1, root.count - 1);
+    property <length> spot: 8px + root.step * root.now;
+    property <length> thumb: ta.pressed ? 2px : 4px;
+    property <length> hole: root.thumb / 2 + 6px;
+    property <length> dot: ta.pressed ? 10px : ta.has-hover ? 14px : 12px;
+    animate spot { duration: 250ms; easing: Motion.glide; }
+    animate thumb, dot { duration: Motion.short; easing: Motion.fade; }
+    accessible-role: slider;
+    accessible-value: root.now;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: root.count - 1;
+    function put(x: length) {
+        root.drag = max(0, min(root.count - 1, round((x - 8px) / root.step)));
+        root.moved(root.drag);
+    }
+    if Theme.fluent: Rectangle { x: 8px; y: 10px; width: parent.width - 16px; height: 4px; border-radius: 2px; background: Theme.strong; }
+    if Theme.fluent: Rectangle { x: 8px; y: 10px; width: root.spot - 8px; height: 4px; border-radius: 2px; background: Theme.accent; }
+    if Theme.fluent: Rectangle {
+        x: root.spot - 10px;
+        y: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.rim;
+        background: Theme.dark ? #454545 : #ffffff;
+        Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: root.dot; height: root.dot; border-radius: root.dot / 2; background: Theme.accent; }
+    }
+    if !Theme.fluent && root.spot - root.hole > 1px: Rectangle {
+        x: 0px;
+        y: 14px;
+        width: root.spot - root.hole;
+        height: 16px;
+        border-top-left-radius: min(8px, self.width / 2);
+        border-bottom-left-radius: self.border-top-left-radius;
+        border-top-right-radius: 2px;
+        border-bottom-right-radius: 2px;
+        background: Theme.accent;
+    }
+    if !Theme.fluent && root.width - root.spot - root.hole > 1px: Rectangle {
+        x: root.spot + root.hole;
+        y: 14px;
+        width: root.width - self.x;
+        height: 16px;
+        border-top-left-radius: 2px;
+        border-bottom-left-radius: 2px;
+        border-top-right-radius: min(8px, self.width / 2);
+        border-bottom-right-radius: self.border-top-right-radius;
+        background: Theme.soft;
+    }
+    if !Theme.fluent && root.step >= 12px: Rectangle {
+        for i in root.count: Rectangle {
+            x: 8px + root.step * i - 2px;
+            y: 20px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            visible: abs((self.x + 2px - root.spot) / 1px) > 11;
+            background: self.x + 2px < root.spot ? Theme.soft : Theme.accent;
+        }
+    }
+    if !Theme.fluent && root.step < 12px && root.width - 8px - root.spot > 11px: Rectangle { x: parent.width - 10px; y: 20px; width: 4px; height: 4px; border-radius: 2px; background: Theme.accent; }
+    if !Theme.fluent: Rectangle { x: root.spot - root.thumb / 2; y: 0px; width: root.thumb; height: 44px; border-radius: root.thumb / 2; background: Theme.accent; }
+    fs := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if ((e.text == Key.LeftArrow || e.text == Key.DownArrow) && root.at > 0) { root.picked(root.at - 1); return accept; }
+            if ((e.text == Key.RightArrow || e.text == Key.UpArrow) && root.at < root.count - 1) { root.picked(root.at + 1); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: Theme.hand;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.put(self.mouse-x); }
+            if (e.kind == PointerEventKind.up && root.drag >= 0) { root.picked(root.drag); root.drag = -1; }
+            if (e.kind == PointerEventKind.cancel) { root.drag = -1; }
+        }
+        moved => { if (self.pressed) { root.put(self.mouse-x); } }
+    }
+    if fs.has-focus: Ring { }
+}
+
+export component Bar inherits Rectangle {
+    in property <float> value;
+    height: Theme.fluent ? 3px : 4px;
+    border-radius: self.height / 2;
+    background: Theme.fluent ? transparent : Theme.sel;
+    if Theme.fluent: Rectangle { y: 1px; height: 1px; background: Theme.strong; }
+    Rectangle { x: 0; width: parent.width * max(0, min(1, root.value)); border-radius: self.height / 2; background: Theme.accent; animate width { duration: 250ms; easing: Motion.fade; } }
+}
+
+export component Rail inherits Rectangle {
+    in-out property <length> at;
+    in property <length> view;
+    in property <length> whole;
+    property <length> spare: max(0px, root.whole - root.view);
+    property <length> knob: max(28px, (root.height - 8px) * (root.view / max(1px, root.whole)));
+    property <length> run: max(1px, root.height - 8px - root.knob);
+    property <length> seen: root.at;
+    property <bool> live: true;
+    property <length> from;
+    property <length> start;
+    width: 14px;
+    visible: !Theme.fluent && root.spare > 1px;
+    changed seen => { root.live = true; rest.restart(); }
+    rest := Timer { interval: 900ms; running: root.live; triggered => { root.live = false; } }
+    Rectangle {
+        property <bool> wide: touch.has-hover || touch.pressed;
+        x: parent.width - self.width - 4px;
+        y: 4px + root.run * min(1, max(0, -root.at / max(1px, root.spare)));
+        width: self.wide ? 6px : 4px;
+        height: root.knob;
+        border-radius: self.width / 2;
+        background: Theme.text;
+        opacity: self.wide ? 0.42 : root.live ? 0.24 : 0;
+        animate opacity { duration: self.wide || root.live ? Motion.short : Motion.mid; easing: Motion.fade; }
+        animate width { duration: Motion.short; easing: Motion.fade; }
+    }
+    touch := TouchArea {
+        enabled: root.visible;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.from = self.mouse-y;
+                root.start = root.at;
+            }
+        }
+        moved => { root.at = min(0px, max(-root.spare, root.start - (self.mouse-y - root.from) * (root.spare / root.run))); }
+        scroll-event(e) => { reject }
+    }
+}
+
+export component Scroll inherits ScrollView {
+    horizontal-scrollbar-policy: always-off;
+    vertical-scrollbar-policy: Theme.fluent ? as-needed : always-off;
+    @children
+    Rail {
+        x: root.visible-width - self.width;
+        y: -root.content-y;
+        height: root.visible-height;
+        at <=> root.content-y;
+        view: root.visible-height;
+        whole: root.content-height;
+    }
+}

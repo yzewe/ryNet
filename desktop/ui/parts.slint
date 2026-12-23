@@ -1,0 +1,189 @@
+import { Theme, L, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Opt, Row } from "types.slint";
+import { S } from "state.slint";
+import { T, Icon, Pic, IconBtn, Press, Plate, Card, Glyph } from "kit.slint";
+
+export component Badge inherits Rectangle {
+    in property <string> icon;
+    in property <bool> lit;
+    in property <bool> bad;
+    width: Theme.fluent ? 20px : 40px;
+    height: self.width;
+    border-radius: 12px;
+    background: Theme.fluent ? transparent : root.bad ? Theme.bad-soft : root.lit ? Theme.soft : Theme.sel;
+    Glyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: 20px; text: root.icon; filled: true; tint: root.bad ? Theme.bad : !root.lit ? Theme.text : Theme.fluent ? Theme.accent : Theme.on-soft; }
+}
+
+export component Stack inherits Rectangle {
+    in property <[Opt]> pics;
+    in property <string> more;
+    in property <color> back: Theme.tile;
+    property <int> count: root.pics.length + (root.more == "" ? 0 : 1);
+    width: root.count == 0 ? 0px : 28px + (root.count - 1) * 20px;
+    height: 28px;
+    for o[i] in root.pics: Rectangle {
+        x: i * 20px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: root.back;
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: Theme.sel;
+            Pic { x: 5px; y: 5px; size: 14px; icon: o.icon; tint: Theme.text; }
+        }
+    }
+    if root.more != "": Rectangle {
+        x: root.pics.length * 20px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: root.back;
+        Rectangle { x: 2px; y: 2px; width: 24px; height: 24px; border-radius: 12px; background: Theme.sel; T { width: 100%; height: 100%; text: root.more; font-size: 10px; font-weight: 600; horizontal-alignment: center; color: Theme.text2; } }
+    }
+}
+
+export component DestPill inherits Rectangle {
+    in property <string> text;
+    in property <image> flag;
+    in property <bool> on;
+    in property <bool> bad;
+    in property <bool> hot;
+    in property <bool> down;
+    property <color> fg: root.bad ? Theme.bad : Theme.fluent ? Theme.text : root.on ? Theme.on-soft : Theme.text;
+    property <color> base: root.bad ? Theme.bad-soft : root.on ? Theme.soft : Theme.sel;
+    height: Theme.fluent ? 30px : 32px;
+    border-radius: Theme.fluent ? Theme.radius : 16px;
+    background: Theme.fluent ? transparent : root.down ? root.base.mix(root.fg, 0.86) : root.hot ? root.base.mix(root.fg, 0.93) : root.base;
+    animate background { duration: Motion.short; easing: Motion.fade; }
+    if Theme.fluent: Plate { hot: root.hot; down: root.down; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 6px;
+        if root.flag.width > 0: VerticalLayout { alignment: center; Image { width: 20px; height: 15px; source: root.flag; } }
+        T { text: root.text; color: root.fg; font-weight: Theme.fluent ? 400 : 500; min-width: 0px; max-width: 170px; }
+        VerticalLayout { alignment: center; Icon { size: Theme.fluent ? 12px : 18px; text: Icons.expand-more; color: root.fg; } }
+    }
+}
+
+export component RestCard inherits Press {
+    in property <Row> r;
+    property <color> fg: Theme.fluent ? Theme.text : Theme.on-soft;
+    label: root.r.title + ", " + root.r.value;
+    height: 72px;
+    ring: root.border-radius;
+    border-radius: Theme.fluent ? Theme.radius : 28px;
+    border-width: Theme.fluent ? 1px : 0px;
+    border-color: Theme.line;
+    background: Theme.fluent ? (root.hot ? Theme.tile-hot : Theme.tile) : root.down ? Theme.soft.mix(Theme.on-soft, 0.88) : root.hot ? Theme.soft.mix(Theme.on-soft, 0.94) : Theme.soft;
+    animate background { duration: Motion.short; easing: Motion.fade; }
+    HorizontalLayout {
+        padding-left: Theme.fluent ? 16px : 22px;
+        padding-right: Theme.fluent ? 16px : 20px;
+        spacing: Theme.fluent ? 16px : 18px;
+        VerticalLayout { alignment: center; Glyph { size: Theme.fluent ? 20px : 24px; text: root.r.icon; filled: true; tint: Theme.fluent ? Theme.accent : root.fg; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            T { text: root.r.title; font-size: 12px; color: Theme.fluent ? Theme.text2 : root.fg; min-width: 0px; }
+            T { text: root.r.value; font-size: Theme.fluent ? 14px : 16px; font-weight: 600; color: root.fg; min-width: 0px; }
+        }
+        VerticalLayout { alignment: center; Icon { size: Theme.fluent ? 12px : 20px; text: Icons.expand-more; color: root.fg; } }
+    }
+}
+
+export component Tiles inherits Rectangle {
+    in property <Row> r;
+    in property <bool> raised;
+    callback picked(string);
+    property <length> gap: Theme.fluent ? 4px : 8px;
+    property <length> cell: (root.width + root.gap) / root.r.opts.length - root.gap;
+    height: Theme.fluent ? 76px : 96px;
+    for o[i] in root.r.opts: one := Press {
+        property <color> base: root.raised && !Theme.fluent ? Theme.fill : Theme.tile;
+        x: i * (root.cell + root.gap);
+        width: root.cell;
+        height: parent.height;
+        label: o.text;
+        ring: self.border-radius;
+        border-radius: Theme.fluent ? Theme.radius : 16px;
+        border-width: o.on ? 2px : Theme.fluent ? 1px : 0px;
+        border-color: o.on ? Theme.accent : Theme.line;
+        background: self.down ? Theme.press : !self.hot ? self.base : root.raised && !Theme.fluent ? Theme.chosen : Theme.tile-hot;
+        animate background { duration: Motion.short; easing: Motion.fade; }
+        clicked => { root.picked(o.id); }
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout { alignment: center; Badge { icon: o.icon; lit: o.kind == "lit"; bad: o.bad; } }
+            T { text: o.text; font-weight: Theme.fluent ? 400 : 500; horizontal-alignment: center; min-width: 0px; }
+        }
+    }
+}
+
+export component Plus inherits Rectangle {
+    in property <Opt> o;
+    in property <bool> hot;
+    property <bool> lit: root.o.kind == "num" || root.o.on;
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: root.lit ? Theme.accent : root.hot ? Theme.sel.mix(Theme.text, 0.92) : Theme.sel;
+    animate background { duration: Motion.short; easing: Motion.fade; }
+    if root.o.text == "": Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: 16px; text: root.lit ? Icons.check : Icons.add; color: root.lit ? Theme.on-accent : Theme.text2; }
+    if root.o.text != "": T { width: 100%; height: 100%; text: root.o.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; color: Theme.on-accent; }
+}
+
+export component Empty inherits VerticalLayout {
+    in property <Row> r;
+    padding-top: 36px;
+    padding-bottom: 36px;
+    spacing: 6px;
+    HorizontalLayout { alignment: center; padding-bottom: 8px; Rectangle { width: 56px; height: 56px; border-radius: Theme.fluent ? Theme.sheet : 28px; background: Theme.sel; Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: 24px; text: root.r.icon; } } }
+    T { text: root.r.title; font-size: 16px; font-weight: 600; horizontal-alignment: center; min-width: 0px; }
+    T { text: root.r.sub; color: Theme.text2; wrap: word-wrap; overflow: clip; horizontal-alignment: center; }
+}
+
+export component PaneBar inherits Rectangle {
+    in property <Row> r;
+    height: 56px;
+    Card { width: 100%; height: 100%; high: true; border-radius: Theme.fluent ? Theme.sheet : 28px; border-width: Theme.fluent ? 1px : 0px; border-color: Theme.line; background: Theme.menu; }
+    TouchArea { }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 8px;
+        VerticalLayout { alignment: center; Stack { pics: root.r.opts; more: root.r.value; back: Theme.menu; } }
+        VerticalLayout { alignment: center; Icon { size: Theme.fluent ? 12px : 18px; text: Icons.chevron-right; } }
+        VerticalLayout {
+            alignment: center;
+            where := Press {
+                label: root.r.title;
+                ring: Theme.fluent ? Theme.radius : 16px;
+                clicked => { S.act(root.r.id, "dest"); }
+                DestPill { text: root.r.title; flag: root.r.flag; on: !root.r.bad; bad: root.r.bad; hot: where.hot; down: where.down; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Press {
+                width: 36px;
+                height: 36px;
+                label: L.t("Сохранить маршрут", "Save route");
+                ring: self.border-radius;
+                border-radius: Theme.fluent ? Theme.radius : 18px;
+                background: self.down ? Theme.accent.mix(Theme.on-accent, 0.84) : self.hot ? Theme.accent.mix(Theme.on-accent, 0.92) : Theme.accent;
+                clicked => { S.act(root.r.id, "done"); }
+                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: 18px; text: Icons.check; color: Theme.on-accent; }
+            }
+        }
+    }
+}

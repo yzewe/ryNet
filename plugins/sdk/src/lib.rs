@@ -72,6 +72,25 @@ fn check(r: i32) -> Result<usize> {
     if r >= 0 { Ok(r as usize) } else { Err(Error::host(r)) }
 }
 
+fn done(r: i32) -> Result<()> {
+    check(r).map(|_| ())
+}
+
+fn close(h: u32) {
+    unsafe { sys::close(h) };
+    rt::forget(h);
+}
+
+async fn retry(h: u32, mut f: impl FnMut() -> i32) -> Result<usize> {
+    loop {
+        let r = f();
+        if r != err::AGAIN {
+            return check(r);
+        }
+        rt::wait(&[h]).await;
+    }
+}
+
 pub fn arg() -> Vec<u8> {
     fetch(|p, c| unsafe { sys::arg(p, c) })
 }
@@ -82,10 +101,7 @@ pub fn log(level: u32, msg: &str) {
 
 pub fn set_routes(cidrs: &[&str]) -> Result<()> {
     let body = serde_json::to_vec(cidrs)?;
-    match unsafe { sys::routes(body.as_ptr(), body.len()) } {
-        r if r < 0 => Err(Error::host(r)),
-        _ => Ok(()),
-    }
+    done(unsafe { sys::routes(body.as_ptr(), body.len()) })
 }
 
 #[macro_export]
@@ -111,10 +127,14 @@ pub fn random(buf: &mut [u8]) {
     }
 }
 
-pub fn random_u32() -> u32 {
-    let mut b = [0u8; 4];
+pub fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut b = [0u8; N];
     random(&mut b);
-    u32::from_le_bytes(b)
+    b
+}
+
+pub fn random_u32() -> u32 {
+    u32::from_le_bytes(random_bytes())
 }
 
 pub fn random_range(lo: u32, hi: u32) -> u32 {
@@ -149,8 +169,7 @@ impl Future for Sleep {
 impl Drop for Sleep {
     fn drop(&mut self) {
         if !self.done && self.h > 0 {
-            unsafe { sys::close(self.h) };
-            rt::forget(self.h);
+            close(self.h);
         }
     }
 }
@@ -227,16 +246,29 @@ impl Config {
     }
 
     pub fn list(&self, k: &str) -> Vec<String> {
-        self.settings
-            .get(k)
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-            .unwrap_or_default()
+        strings(self.settings.get(k))
+    }
+
+    pub fn text(&self, k: &str) -> Option<String> {
+        Some(self.str(k).trim()).filter(|v| !v.is_empty()).map(String::from)
+    }
+
+    pub fn sni(&self, host: &str) -> String {
+        let nested = self.settings["tls"]["server_name"].as_str();
+        Some(self.str("sni")).filter(|v| !v.is_empty()).or(nested).unwrap_or(host).into()
+    }
+
+    pub fn insecure(&self) -> bool {
+        self.bool("insecure") || self.settings["tls"]["insecure"].as_bool().unwrap_or(false)
     }
 
     pub fn server(&self) -> Result<(String, u16)> {
         self.server.clone().ok_or_else(|| Error::invalid("no server address"))
     }
+}
+
+pub fn strings(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
 }
 
 pub trait Plugin: Sized + 'static {
@@ -384,25 +416,16 @@ async fn connected(h: u32) -> Result<()> {
 
 async fn read_h(h: u32, buf: &mut [u8]) -> Result<usize> {
     rt::coop().await;
-    loop {
-        let r = unsafe { sys::read(h, buf.as_mut_ptr(), buf.len()) };
-        if r == err::AGAIN {
-            rt::wait(&[h]).await;
-            continue;
-        }
-        return check(r);
-    }
+    retry(h, || unsafe { sys::read(h, buf.as_mut_ptr(), buf.len()) }).await
+}
+
+async fn recv_h(h: u32, buf: &mut [u8]) -> Result<usize> {
+    rt::coop().await;
+    retry(h, || unsafe { sys::recv(h, buf.as_mut_ptr(), buf.len()) }).await
 }
 
 async fn write_h(h: u32, data: &[u8]) -> Result<usize> {
-    loop {
-        let r = unsafe { sys::write(h, data.as_ptr(), data.len()) };
-        if r == err::AGAIN {
-            rt::wait(&[h]).await;
-            continue;
-        }
-        return check(r);
-    }
+    retry(h, || unsafe { sys::write(h, data.as_ptr(), data.len()) }).await
 }
 
 async fn write_all_h(h: u32, mut data: &[u8]) -> Result<()> {
@@ -418,11 +441,28 @@ fn open_raw(k: u32, spec: &Value) -> Result<u32> {
     check(unsafe { sys::open(k, s.as_ptr(), s.len()) }).map(|h| h as u32)
 }
 
+async fn opened<T>(k: u32, spec: Value, wrap: impl FnOnce(u32) -> T) -> Result<T> {
+    let h = open_raw(k, &spec)?;
+    let t = wrap(h);
+    connected(h).await?;
+    Ok(t)
+}
+
+fn pairs<'a>(headers: &[(&'a str, &'a str)]) -> Vec<[&'a str; 2]> {
+    headers.iter().map(|(k, v)| [*k, *v]).collect()
+}
+
+fn status_and_headers(v: &Value) -> (u16, Vec<(String, String)>) {
+    let headers = v["headers"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|p| Some((p[0].as_str()?.to_string(), p[1].as_str()?.to_string()))).collect())
+        .unwrap_or_default();
+    (v["status"].as_u64().unwrap_or(0) as u16, headers)
+}
+
 impl Stream {
     async fn open(k: u32, spec: Value) -> Result<Self> {
-        let s = Stream { h: open_raw(k, &spec)? };
-        connected(s.h).await?;
-        Ok(s)
+        opened(k, spec, |h| Stream { h }).await
     }
 
     pub fn handle(&self) -> u32 {
@@ -470,11 +510,7 @@ impl Stream {
     pub async fn response(&self) -> Result<(u16, Vec<(String, String)>)> {
         loop {
             if let Some(v) = self.info() {
-                let headers = v["headers"]
-                    .as_array()
-                    .map(|a| a.iter().filter_map(|p| Some((p[0].as_str()?.to_string(), p[1].as_str()?.to_string()))).collect())
-                    .unwrap_or_default();
-                return Ok((v["status"].as_u64().unwrap_or(0) as u16, headers));
+                return Ok(status_and_headers(&v));
             }
             let s = unsafe { sys::status(self.h) };
             if s < 0 && s != err::PENDING {
@@ -496,8 +532,7 @@ impl Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        unsafe { sys::close(self.h) };
-        rt::forget(self.h);
+        close(self.h);
     }
 }
 
@@ -539,8 +574,7 @@ pub async fn transport() -> Result<Stream> {
 }
 
 pub async fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>) -> Result<(u16, Vec<(String, String)>, Vec<u8>)> {
-    let h: Vec<[&str; 2]> = headers.iter().map(|(k, v)| [*k, *v]).collect();
-    let s = Stream::open(kind::HTTP, json!({ "method": method, "url": url, "headers": h, "body": body })).await?;
+    let s = Stream::open(kind::HTTP, json!({ "method": method, "url": url, "headers": pairs(headers), "body": body })).await?;
     let info = s.info().unwrap_or(Value::Null);
     let mut body = Vec::new();
     let mut buf = vec![0u8; 16384];
@@ -551,11 +585,8 @@ pub async fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Optio
         }
         body.extend_from_slice(&buf[..n]);
     }
-    let headers = info["headers"]
-        .as_array()
-        .map(|a| a.iter().filter_map(|p| Some((p[0].as_str()?.to_string(), p[1].as_str()?.to_string()))).collect())
-        .unwrap_or_default();
-    Ok((info["status"].as_u64().unwrap_or(0) as u16, headers, body))
+    let (status, headers) = status_and_headers(&info);
+    Ok((status, headers, body))
 }
 
 pub async fn resolve(host: &str) -> Result<Vec<IpAddr>> {
@@ -575,30 +606,15 @@ pub struct Datagram {
 
 impl Datagram {
     pub async fn recv(&self, buf: &mut [u8]) -> Result<usize> {
-        rt::coop().await;
-        loop {
-            let r = unsafe { sys::recv(self.h, buf.as_mut_ptr(), buf.len()) };
-            if r == err::AGAIN {
-                rt::wait(&[self.h]).await;
-                continue;
-            }
-            return check(r);
-        }
+        recv_h(self.h, buf).await
     }
 
     pub async fn send(&self, data: &[u8]) -> Result<()> {
-        loop {
-            let r = unsafe { sys::send(self.h, data.as_ptr(), data.len()) };
-            if r == err::AGAIN {
-                rt::wait(&[self.h]).await;
-                continue;
-            }
-            return check(r).map(|_| ());
-        }
+        retry(self.h, || unsafe { sys::send(self.h, data.as_ptr(), data.len()) }).await.map(|_| ())
     }
 
     pub fn try_send(&self, data: &[u8]) -> Result<()> {
-        check(unsafe { sys::send(self.h, data.as_ptr(), data.len()) }).map(|_| ())
+        done(unsafe { sys::send(self.h, data.as_ptr(), data.len()) })
     }
 
     pub fn handle(&self) -> u32 {
@@ -609,17 +625,13 @@ impl Datagram {
 impl Drop for Datagram {
     fn drop(&mut self) {
         if self.owned {
-            unsafe { sys::close(self.h) };
-            rt::forget(self.h);
+            close(self.h);
         }
     }
 }
 
 pub async fn udp(host: &str, port: u16) -> Result<Datagram> {
-    let h = open_raw(kind::UDP, &json!({ "host": host, "port": port }))?;
-    let d = Datagram { h, owned: true };
-    connected(h).await?;
-    Ok(d)
+    opened(kind::UDP, json!({ "host": host, "port": port }), |h| Datagram { h, owned: true }).await
 }
 
 pub struct Tun {
@@ -641,15 +653,7 @@ pub fn tun(o: &TunOpts) -> Result<Tun> {
 
 impl Tun {
     pub async fn recv(&self, buf: &mut [u8]) -> Result<usize> {
-        rt::coop().await;
-        loop {
-            let r = unsafe { sys::recv(self.h, buf.as_mut_ptr(), buf.len()) };
-            if r == err::AGAIN {
-                rt::wait(&[self.h]).await;
-                continue;
-            }
-            return check(r);
-        }
+        recv_h(self.h, buf).await
     }
 
     pub fn try_recv(&self, buf: &mut [u8]) -> Result<Option<usize>> {
@@ -660,7 +664,7 @@ impl Tun {
     }
 
     pub fn send(&self, packet: &[u8]) -> Result<()> {
-        check(unsafe { sys::send(self.h, packet.as_ptr(), packet.len()) }).map(|_| ())
+        done(unsafe { sys::send(self.h, packet.as_ptr(), packet.len()) })
     }
 
     pub fn handle(&self) -> u32 {
@@ -670,8 +674,7 @@ impl Tun {
 
 impl Drop for Tun {
     fn drop(&mut self) {
-        unsafe { sys::close(self.h) };
-        rt::forget(self.h);
+        close(self.h);
     }
 }
 
@@ -700,10 +703,7 @@ pub async fn quic(o: &QuicOpts) -> Result<Quic> {
         "cc": o.cc, "datagrams": o.datagrams, "idle_ms": if o.idle_ms == 0 { 30000 } else { o.idle_ms },
         "keepalive_ms": o.keepalive_ms, "incoming_bi": o.incoming_bi,
     });
-    let h = open_raw(kind::QUIC, &spec)?;
-    let q = Quic { dg: Datagram { h, owned: true } };
-    connected(h).await?;
-    Ok(q)
+    opened(kind::QUIC, spec, |h| Quic { dg: Datagram { h, owned: true } }).await
 }
 
 impl Quic {
@@ -736,10 +736,9 @@ impl Quic {
     }
 
     pub fn export_keying(&self, label: &[u8], context: &[u8], out: &mut [u8]) -> Result<()> {
-        check(unsafe {
+        done(unsafe {
             sys::export_keying(self.dg.h, label.as_ptr(), label.len(), context.as_ptr(), context.len(), out.as_mut_ptr(), out.len())
         })
-        .map(|_| ())
     }
 
     pub fn alive(&self) -> bool {
@@ -752,18 +751,14 @@ pub struct H2 {
 }
 
 pub async fn h2(over: Stream) -> Result<H2> {
-    let h = open_raw(kind::H2, &json!({ "over": over.into_raw() }))?;
-    let c = H2 { h };
-    connected(h).await?;
-    Ok(c)
+    opened(kind::H2, json!({ "over": over.into_raw() }), |h| H2 { h }).await
 }
 
 impl H2 {
     pub async fn request(&self, method: &str, authority: &str, path: &str, headers: &[(&str, &str)], end: bool) -> Result<Stream> {
-        let h: Vec<[&str; 2]> = headers.iter().map(|(k, v)| [*k, *v]).collect();
         Stream::open(
             kind::H2_REQUEST,
-            json!({ "conn": self.h, "method": method, "authority": authority, "path": path, "headers": h, "end": end }),
+            json!({ "conn": self.h, "method": method, "authority": authority, "path": path, "headers": pairs(headers), "end": end }),
         )
         .await
     }
@@ -775,8 +770,7 @@ impl H2 {
 
 impl Drop for H2 {
     fn drop(&mut self) {
-        unsafe { sys::close(self.h) };
-        rt::forget(self.h);
+        close(self.h);
     }
 }
 
@@ -810,14 +804,14 @@ impl Conn {
     }
 
     pub fn splice(self, s: Stream) -> Result<()> {
-        let r = check(unsafe { sys::splice(self.h, s.h) });
+        let r = done(unsafe { sys::splice(self.h, s.h) });
         if r.is_ok() {
             rt::forget(self.h);
             rt::forget(s.h);
             std::mem::forget(s);
             std::mem::forget(self);
         }
-        r.map(|_| ())
+        r
     }
 
     pub async fn read(&self, buf: &mut [u8]) -> Result<usize> {
@@ -835,8 +829,7 @@ impl Conn {
 
 impl Drop for Conn {
     fn drop(&mut self) {
-        unsafe { sys::close(self.h) };
-        rt::forget(self.h);
+        close(self.h);
     }
 }
 
@@ -893,6 +886,21 @@ impl UdpSession {
 
 pub async fn pump(conn: &Conn, s: &Stream, up: impl FnMut(&mut Vec<u8>), down: impl FnMut(&mut Vec<u8>)) -> Result<()> {
     pump_until(conn, s, up, down, || false).await.map(|_| ())
+}
+
+pub async fn pump_then_splice(
+    conn: Conn,
+    s: Stream,
+    up: impl FnMut(&mut Vec<u8>),
+    down: impl FnMut(&mut Vec<u8>),
+    stop: impl Fn() -> bool,
+) -> Result<()> {
+    if pump_until(&conn, &s, up, down, stop).await?
+        && let Err(e) = conn.splice(s)
+    {
+        warn!("splice: {e}");
+    }
+    Ok(())
 }
 
 pub async fn pump_until(
@@ -1054,6 +1062,11 @@ pub mod link {
             })
         }
 
+        pub fn parse_as(s: &str, schemes: &[&str], other: &str) -> crate::Result<Self> {
+            let l = Self::parse(s).ok_or_else(|| crate::Error::invalid("not a link"))?;
+            if schemes.contains(&l.scheme.as_str()) { Ok(l) } else { Err(crate::Error::invalid(other)) }
+        }
+
         pub fn get(&self, k: &str) -> Option<&str> {
             self.query.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str())
         }
@@ -1080,6 +1093,7 @@ pub mod link {
             assert!(Link::parse("x://h:notaport").is_none());
             assert_eq!(percent_decode("%zz%4"), "%zz%4");
             assert_eq!(percent_decode("я%20"), "я ");
+            assert_eq!(percent_encode("a b/ц"), "a%20b%2F%D1%86");
         }
     }
 }
@@ -1127,7 +1141,7 @@ pub mod sync {
 }
 
 pub mod crypto {
-    use super::{Error, Result, check, sys};
+    use super::{Result, check, done, sys};
     pub use crate::abi::{aead, cipher, hash, mac, sig};
 
     pub fn hash(alg: u32, data: &[u8]) -> Vec<u8> {
@@ -1143,19 +1157,17 @@ pub mod crypto {
     }
 
     pub fn hkdf(alg: u32, salt: &[u8], ikm: &[u8], info: &[u8], out: &mut [u8]) -> Result<()> {
-        check(unsafe {
+        done(unsafe {
             sys::hkdf(alg, salt.as_ptr(), salt.len(), ikm.as_ptr(), ikm.len(), info.as_ptr(), info.len(), out.as_mut_ptr(), out.len())
         })
-        .map(|_| ())
     }
 
     pub fn seal(alg: u32, key: &[u8], nonce: &[u8], aad: &[u8], buf: &mut Vec<u8>) -> Result<()> {
         let len = buf.len();
         buf.resize(len + 16, 0);
-        let r = unsafe {
+        done(unsafe {
             sys::seal(alg, key.as_ptr(), key.len(), nonce.as_ptr(), nonce.len(), aad.as_ptr(), aad.len(), buf.as_mut_ptr(), len, buf.len())
-        };
-        check(r).map(|_| ())
+        })
     }
 
     pub fn open(alg: u32, key: &[u8], nonce: &[u8], aad: &[u8], buf: &mut [u8]) -> Result<usize> {
@@ -1165,7 +1177,7 @@ pub mod crypto {
     }
 
     pub fn apply(alg: u32, key: &[u8], iv: &[u8], buf: &mut [u8]) -> Result<()> {
-        check(unsafe { sys::cipher(alg, key.as_ptr(), key.len(), iv.as_ptr(), iv.len(), buf.as_mut_ptr(), buf.len()) }).map(|_| ())
+        done(unsafe { sys::cipher(alg, key.as_ptr(), key.len(), iv.as_ptr(), iv.len(), buf.as_mut_ptr(), buf.len()) })
     }
 
     pub fn x25519_public(secret: &[u8; 32]) -> [u8; 32] {
@@ -1185,17 +1197,12 @@ pub mod crypto {
     }
 
     pub fn random_key() -> [u8; 32] {
-        let mut k = [0u8; 32];
-        super::random(&mut k);
-        k
+        super::random_bytes()
     }
-
-    #[allow(dead_code)]
-    fn _unused(_: Error) {}
 }
 
 pub mod kv {
-    use super::{Result, check, fetch, sys};
+    use super::{Result, done, fetch, sys};
 
     pub fn get(key: &str) -> Option<Vec<u8>> {
         let mut missing = false;
@@ -1208,11 +1215,11 @@ pub mod kv {
     }
 
     pub fn set(key: &str, value: &[u8]) -> Result<()> {
-        check(unsafe { sys::kv_set(key.as_ptr(), key.len(), value.as_ptr(), value.len()) }).map(|_| ())
+        done(unsafe { sys::kv_set(key.as_ptr(), key.len(), value.as_ptr(), value.len()) })
     }
 
     pub fn remove(key: &str) -> Result<()> {
-        check(unsafe { sys::kv_set(key.as_ptr(), key.len(), std::ptr::null(), usize::MAX) }).map(|_| ())
+        done(unsafe { sys::kv_set(key.as_ptr(), key.len(), std::ptr::null(), usize::MAX) })
     }
 }
 
@@ -1289,6 +1296,17 @@ pub mod b64 {
             assert_eq!(super::encode(b"fo"), "Zm8=");
         }
     }
+}
+
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn unhex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
 pub fn rfc3339(unix_ms: u64) -> String {

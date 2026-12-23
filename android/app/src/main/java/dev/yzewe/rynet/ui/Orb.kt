@@ -62,6 +62,8 @@ import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.toPath
 import dev.yzewe.rynet.R
+import dev.yzewe.rynet.data.ByKey
+import dev.yzewe.rynet.data.Keyed
 import dev.yzewe.rynet.data.Status
 import kotlin.math.abs
 import kotlin.math.cos
@@ -75,7 +77,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-enum class OrbStyle(val key: String, @StringRes val title: Int) {
+enum class OrbStyle(override val key: String, @StringRes val title: Int) : Keyed {
     Wave("wave", R.string.orb_style_wave),
     Gulp("gulp", R.string.orb_style_gulp),
     Sketch("sketch", R.string.orb_style_sketch),
@@ -85,9 +87,7 @@ enum class OrbStyle(val key: String, @StringRes val title: Int) {
     Breathe("breathe", R.string.orb_style_breathe)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<OrbStyle>({ entries })
 }
 
 val LocalOrbStyle = staticCompositionLocalOf { OrbStyle.Wave }
@@ -418,23 +418,20 @@ private class Loader(start: Status) {
 
     fun DrawScope.drawStyle(style: OrbStyle, p: OrbFrame) {
         val a = p.amp
-        val r = d / 2
+        container(p.container)
         if (a <= 0f) {
-            container(p.container)
             drawPath(line, p.ink, style = round(p.width))
             return
         }
         val t = p.t
         when (style) {
             OrbStyle.Wave -> {
-                container(p.container)
                 drawPath(line, p.ink.copy(alpha = 1f - 0.78f * a), style = round(p.width))
                 segment(t)
                 drawPath(active, p.ink.copy(alpha = a), style = round(p.thin))
             }
 
             OrbStyle.Gulp -> {
-                container(p.container)
                 val head = (frac(t * 0.42f) * 1.3f - 0.15f) * N
                 val sigma = N * 0.075f
                 var i = 0
@@ -446,7 +443,6 @@ private class Loader(start: Status) {
             }
 
             OrbStyle.Sketch -> {
-                container(p.container)
                 drawPath(line, p.ink.copy(alpha = 1f - 0.8f * a), style = round(p.width))
                 val head = frac(t * 0.5f) * 1.3f * N
                 val tail = 84
@@ -461,7 +457,6 @@ private class Loader(start: Status) {
             }
 
             OrbStyle.Ribbon -> {
-                container(p.container)
                 val back = lerp(p.ink, p.accent, a)
                 var i = 0
                 while (i < N - 1) {
@@ -473,7 +468,6 @@ private class Loader(start: Status) {
             }
 
             OrbStyle.Rope -> {
-                container(p.container)
                 val amp = d * 0.026f * a
                 for (i in 0 until N) {
                     val off = amp * sin(i * 0.13f - t * 4f)
@@ -499,7 +493,6 @@ private class Loader(start: Status) {
             }
 
             OrbStyle.Chase -> {
-                container(p.container)
                 drawPath(line, p.ink.copy(alpha = 1f - 0.8f * a), style = round(p.width))
                 val base = frac(t * 0.36f) * 1.3f * N
                 val gap = 26f + 22f * cos(TAU * t / 1.9f)
@@ -518,7 +511,6 @@ private class Loader(start: Status) {
                     wx[i] = px[i] + LogoPoints.nx[i] * off
                     wy[i] = py[i] + LogoPoints.ny[i] * off
                 }
-                container(p.container)
                 withTransform({ scale(sc, sc, c) }) {
                     active.reset()
                     active.addSmooth(wx, wy, N)
@@ -707,8 +699,5 @@ private object LogoPoints {
 
 private fun Path.smoothOpen(x: FloatArray, y: FloatArray, n: Int) {
     reset()
-    if (n < 2) return
-    moveTo(x[0], y[0])
-    for (i in 1 until n - 1) quadraticTo(x[i], y[i], (x[i] + x[i + 1]) / 2, (y[i] + y[i + 1]) / 2)
-    lineTo(x[n - 1], y[n - 1])
+    if (n >= 2) addSmooth(x, y, n)
 }

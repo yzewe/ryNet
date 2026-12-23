@@ -16,6 +16,6 @@ class GeoWarnTest {
     @Test
     fun smartWithFilesOrOtherModesDoesNot() {
         assertEquals(false, GeoWarn.needed(RoutingMode.Smart, both))
-        for (m in listOf(RoutingMode.Subscription, RoutingMode.Global, RoutingMode.Custom)) assertEquals(false, GeoWarn.needed(m, emptySet()))
+        for (m in listOf(RoutingMode.Subscription, RoutingMode.Global, RoutingMode.Direct)) assertEquals(false, GeoWarn.needed(m, emptySet()))
     }
 }

@@ -1,7 +1,7 @@
 /core/target
 /core/fuzz/target
+/desktop/target
 /plugins/target
-/desktop-qt/build*/
 /android/local.properties
 /android/app/src/main/jniLibs/
 .gradle/

@@ -1,0 +1,65 @@
+export struct Opt {
+    id: string,
+    text: string,
+    sub: string,
+    icon: string,
+    kind: string,
+    on: bool,
+    off: bool,
+    bad: bool,
+    color: color,
+}
+
+export struct Row {
+    id: string,
+    kind: string,
+    icon: string,
+    flag: image,
+    title: string,
+    sub: string,
+    note: string,
+    value: string,
+    on: bool,
+    off: bool,
+    bad: bool,
+    tone: int,
+    at: int,
+    of: int,
+    first: bool,
+    last: bool,
+    gone: bool,
+    opts: [Opt],
+}
+
+export struct Cell {
+    id: string,
+    name: string,
+    line: string,
+    flag: image,
+    mini: image,
+    ping: string,
+    tone: int,
+    on: bool,
+    off: bool,
+    bad: bool,
+    waiting: bool,
+}
+
+export struct Strip {
+    kind: string,
+    title: string,
+    note: string,
+    cells: [Cell],
+}
+
+export struct Line {
+    time: string,
+    level: string,
+    text: string,
+    tone: int,
+}
+
+export struct Solid {
+    text: string,
+    own: bool,
+}

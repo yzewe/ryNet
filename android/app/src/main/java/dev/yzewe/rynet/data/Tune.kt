@@ -8,20 +8,15 @@ object Tune {
         val o = JSONObject().put("serverDns", s.serverDnsArg())
         val entry = s.chainEntry()
         if (chain && entry != null && entry != exit) {
-            Subs.body(ctx, entry.sub)?.let { body ->
-                o.put("chain", JSONObject().put("config", body).put("profile", entry.profile))
-            }
+            server(ctx, entry)?.let { o.put("chain", it) }
         }
         val list = org.json.JSONArray()
         if (servers) {
-            for ((group, tag) in Rules.servers(s.rules, s.sets)) {
-                val sel = group.first()
-                val body = Subs.body(ctx, sel.sub) ?: continue
-                val o2 = JSONObject().put("config", body).put("profile", sel.profile).put("tag", tag)
-                val backups = org.json.JSONArray()
-                for (b in group.drop(1)) Subs.body(ctx, b.sub)?.let { backups.put(JSONObject().put("config", it).put("profile", b.profile)) }
-                if (backups.length() > 0) o2.put("backups", backups)
-                list.put(o2)
+            for ((group, tag) in Routes.servers(s.routes)) {
+                val found = group.flatMap { Subs.best(ctx, it) }.distinct().mapNotNull { server(ctx, it) }
+                val first = found.firstOrNull()?.put("tag", tag) ?: continue
+                if (found.size > 1) first.put("backups", org.json.JSONArray(found.drop(1)))
+                list.put(first)
             }
         }
         if (list.length() > 0) o.put("servers", list)
@@ -32,8 +27,10 @@ object Tune {
         return o
     }
 
+    private fun server(ctx: Context, sel: Selection): JSONObject? = Subs.source(ctx, sel.sub)?.let { JSONObject().put("file", it).put("profile", sel.profile) }
+
     fun entry(ctx: Context, s: Settings, exit: Selection?): Profile? {
         val e = s.chainEntry()?.takeIf { it != exit } ?: return null
-        return Subs.body(ctx, e.sub)?.let { body -> Subscription.parse(body).byRemarks(e.profile) }
+        return Subs.servers(ctx, e.sub).byRemarks(e.profile)
     }
 }

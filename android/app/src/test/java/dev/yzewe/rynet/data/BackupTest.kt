@@ -48,16 +48,31 @@ class BackupTest {
     }
 
     @Test
+    fun everySettingTravelsExceptLocalOnes() {
+        val local = setOf("dismissedNotices", "remoteControl", "uiDebug")
+        val stored = Settings().toJson().keys().asSequence().toSet()
+        assertEquals(local, stored - Backup.Part.entries.flatMap { it.settingsKeys }.toSet())
+    }
+
+    @Test
+    fun hugeFileIsNotCalledCorrupted() {
+        val zip = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(zip).use { z -> repeat(33) { z.write(ByteArray(1 shl 20)) } }
+        val e = assertThrows(Backup.Invalid::class.java) { Backup.read("RYNET\u0001".toByteArray() + zip.toByteArray()) }
+        assertEquals(dev.yzewe.rynet.R.string.settings_backup_too_large, e.reason)
+    }
+
+    @Test
     fun rejectsForeignFiles() {
         assertThrows(IllegalArgumentException::class.java) { Backup.read("{\"a\":1}".toByteArray()) }
         assertThrows(IllegalArgumentException::class.java) { Backup.read("RYNET\u0001garbage".toByteArray()) }
     }
 
-    @Test fun oldCustomModeMigrates() {
-        val o = Settings(routing = RoutingMode.Custom, rest = RuleAction.Direct, userRules = "GEOSITE,x,REJECT").toJson()
-        val s = Settings.fromJson(o)
-        assertEquals(RoutingMode.Global, s.routing)
-        assertEquals("GEOSITE,x,REJECT\nMATCH,DIRECT", s.userRules)
-        assertEquals(RoutingMode.Global, Settings.fromJson(Settings(routing = RoutingMode.Custom).toJson()).routing)
+    @Test fun geoSourcesSurviveAndBadOnesAreDropped() {
+        val own = listOf(GeoSource("s0a1b2c3d", "runetfreedom", "https://example.org/geosite.dat"), GeoSource("s00000001", "my.dat"))
+        val o = Settings(geoSources = own).toJson()
+        assertEquals(own, Settings.fromJson(o).geoSources)
+        o.getJSONArray("geoSources").put(org.json.JSONObject().put("id", "../x").put("name", "x")).put(GeoSource("s00000002", "x", "file:///etc/hosts").toJson()).put(own[0].toJson())
+        assertEquals(own, Settings.fromJson(o).geoSources)
     }
 }

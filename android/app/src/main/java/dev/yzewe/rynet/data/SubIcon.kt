@@ -3,8 +3,6 @@ package dev.yzewe.rynet.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 
 object SubIcon {
@@ -16,7 +14,7 @@ object SubIcon {
     private val REL = Regex("""rel\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val HREF = Regex("""href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
-    private fun file(ctx: Context, id: String) = File(File(ctx.filesDir, "subs").apply { mkdirs() }, "$id.icon.png")
+    private fun file(ctx: Context, id: String) = Subs.file(ctx, "$id.icon.png")
 
     fun load(ctx: Context, id: String): Bitmap? = file(ctx, id).takeIf { it.exists() }?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
 
@@ -99,9 +97,7 @@ object SubIcon {
     }
 
     private fun getOnce(url: URL): Any? {
-        val c = url.openConnection() as HttpURLConnection
-        c.connectTimeout = 4000
-        c.readTimeout = 4000
+        val c = openHttp(url, 4000)
         c.instanceFollowRedirects = false
         c.setRequestProperty("User-Agent", "Mozilla/5.0")
         return try {
@@ -110,17 +106,7 @@ object SubIcon {
                     return c.getHeaderField("Location")?.let { runCatching { URL(url, it) }.getOrNull() }
                 }
                 if (c.responseCode != 200) return null
-                d.wrap(c.inputStream).use { input ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        if (out.size() > MAX) return null
-                    }
-                    out.toByteArray()
-                }
+                d.wrap(c.inputStream).readLimited(MAX)
             }
         } finally {
             c.disconnect()

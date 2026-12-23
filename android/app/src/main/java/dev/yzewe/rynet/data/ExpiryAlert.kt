@@ -26,7 +26,7 @@ data class ExpiryAlert(val sub: String, val title: String, val left: Long, val t
             Store.write(ctx, FILE, hidden(ctx).put(sub, LocalDate.now().toString()).toString())
         }
 
-        private fun hidden(ctx: Context): JSONObject = Store.read(ctx, FILE)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        private fun hidden(ctx: Context): JSONObject = Store.json(ctx, FILE) ?: JSONObject()
 
         private fun text(res: Resources, title: String, left: Long): String = if (left <= 0) {
             res.getString(R.string.servers_expiry_expired, title)

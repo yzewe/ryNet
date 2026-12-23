@@ -36,24 +36,25 @@ ClientHello совпадает с uTLS: Chrome, Firefox, Safari, iOS, Edge.
 |---|---|
 | [`core`](core) | ядро на Rust |
 | [`android`](android) | приложение для Android и Android TV (Kotlin, Jetpack Compose) |
-| [`desktop-qt`](desktop-qt) | приложение для Linux и Windows (Qt Quick) |
+| [`desktop`](desktop) | приложение для Windows и Linux (Rust, Slint) |
 | [`plugins`](plugins) | SDK плагинов и сами плагины (WebAssembly) |
 
-Нужны Rust (stable; для Android ещё nightly с `rust-src`), JDK 21, Android SDK и NDK 29.0.14206865,
-для ПК — Qt 6.8+ и CMake.
+Нужен Rust (stable). Для Android ещё nightly с `rust-src`, JDK 21, Android SDK и NDK 29.0.14206865,
+для сборки под Windows и пакетов — [zig](https://ziglang.org) и `cargo-zigbuild`.
 
 ```bash
 cd core && cargo test --workspace --locked
 cd android && ./gradlew assembleRelease
-cd core && cargo build --release -p rv-desktop
-cd desktop-qt && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && ninja -C build
+cd core && cargo build --release -p rv-desktop --features plugins
+cd desktop && cargo build --release
 ```
 
-Пакеты для Linux и Windows собирают скрипты из [`desktop-qt/packaging`](desktop-qt/packaging).
+Пакеты для Linux и Windows собирает [`desktop/packaging/build.sh`](desktop/packaging/build.sh): `desktop/packaging/build.sh out linux windows`.
+Установщики для Windows делает [`pack.cmd`](desktop/packaging/windows/pack.cmd), нужны WiX 3 и Inno Setup.
 
 ## Лицензия
 
 [GPL-3.0-or-later](LICENSE). Сторонние компоненты сохраняют свои лицензии: uTLS
 ([`core/rv-tls/src/hello/LICENSE-utls.txt`](core/rv-tls/src/hello/LICENSE-utls.txt)), патченные
 крейты в [`core/vendor`](core/vendor), флаги [flag-icons](https://github.com/lipis/flag-icons) (MIT),
-иконки [Remix Icon](https://github.com/Remix-Design/RemixIcon) (Apache-2.0), шрифт Google Sans Flex (OFL), Wintun.
+иконки [Remix Icon](https://github.com/Remix-Design/RemixIcon) (Apache-2.0), [Slint](https://slint.dev) (GPL-3.0), шрифт Google Sans Flex (OFL), Wintun.

@@ -1,0 +1,89 @@
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <color> bg: #121316;
+    in-out property <color> side: #17181c;
+    in-out property <color> card: #1b1c21;
+    in-out property <color> hover: #1f2026;
+    in-out property <color> sel: #282a32;
+    in-out property <color> line: #26272d;
+    in-out property <color> text: #ececef;
+    in-out property <color> text2: #a0a1a9;
+    in-out property <color> text3: #70717a;
+    in-out property <color> accent: #87d6bd;
+    in-out property <color> on-accent: #00382c;
+    in-out property <color> soft: #344c44;
+    in-out property <color> on-soft: #cde9de;
+    in-out property <color> ok: #58c98d;
+    in-out property <color> warn: #dcb35a;
+    in-out property <color> bad: #ee7b7f;
+    in-out property <color> bad-soft: #43282a;
+    in-out property <color> menu: #1b1c21;
+    in-out property <color> lift: #3a3c45;
+    out property <color> shade: Theme.dark ? #00000052 : Theme.text.with-alpha(0.13);
+    out property <color> haze: Theme.dark ? #0000004d : Theme.text.with-alpha(0.09);
+    in-out property <color> orb-fill: #2c2630;
+    in-out property <color> orb-line: #8e849180;
+    in-out property <color> orb-icon: #ccc4cc;
+    in-out property <color> orb-fill-on: #422636;
+    in-out property <color> orb-line-on: #e89793;
+    in-out property <color> orb-icon-on: #f5f0f4;
+    in-out property <bool> fluent;
+    in-out property <string> glyphs: "ryNet Icons";
+    in-out property <string> words;
+    in-out property <length> section: 12px;
+    in-out property <bool> divider: true;
+    in-out property <string> mono: "monospace";
+    out property <length> radius: Theme.fluent ? 4px : 7px;
+    out property <length> sheet: Theme.fluent ? 8px : 20px;
+    out property <length> gap: Theme.divider ? 4px : 0px;
+    out property <length> inner: Theme.divider ? min(4px, Theme.section) : 0px;
+    out property <length> size: Theme.fluent ? 14px : 13px;
+    out property <length> big: Theme.fluent ? 24px : 20px;
+    out property <duration> quick: 90ms;
+    out property <MouseCursor> hand: Theme.fluent ? MouseCursor.default : MouseCursor.pointer;
+
+    out property <color> ctl: Theme.dark ? #ffffff0f : #ffffffb3;
+    out property <color> ctl-hot: Theme.dark ? #ffffff15 : #f9f9f980;
+    out property <color> ctl-down: Theme.dark ? #ffffff08 : #f9f9f94d;
+    out property <color> rim: Theme.dark ? #ffffff12 : #0000000f;
+    out property <color> foot: Theme.dark ? #00000000 : #00000029;
+    out property <color> strong: Theme.dark ? #ffffff8b : #00000072;
+    out property <color> alt: Theme.dark ? #00000019 : #00000006;
+    out property <color> faint: Theme.dark ? #ffffff0f : #00000009;
+    out property <color> faint-down: Theme.dark ? #ffffff0a : #00000006;
+    out property <color> edge: Theme.dark ? #00000033 : #0000000f;
+    out property <color> split: Theme.dark ? #ffffff15 : #0000000f;
+    out property <color> tile: Theme.fluent ? (Theme.dark ? #ffffff0d : #ffffffb3) : Theme.card;
+    out property <color> tile-hot: Theme.fluent ? (Theme.dark ? #ffffff15 : #f9f9f980) : Theme.hover;
+    out property <color> fill: Theme.fluent ? Theme.ctl : Theme.text.with-alpha(0.06);
+    out property <color> plain: Theme.fluent ? Theme.faint : Theme.text.with-alpha(0.07);
+    out property <color> chosen: Theme.fluent ? Theme.faint : Theme.text.with-alpha(0.1);
+    out property <color> press: Theme.fluent ? Theme.faint-down : Theme.text.with-alpha(0.14);
+
+    public pure function skip(first: bool) -> length {
+        first ? 0px : Theme.fluent ? 4px : Theme.gap
+    }
+
+    public pure function tone(n: int) -> color {
+        n == 1 ? Theme.ok : n == 2 ? Theme.warn : n == 3 ? Theme.bad : n == 4 ? Theme.accent : n == 5 ? Theme.text : Theme.text3
+    }
+}
+
+export global Motion {
+    out property <easing> move: Theme.fluent ? cubic-bezier(0, 0, 0, 1) : cubic-bezier(0.38, 1.21, 0.22, 1);
+    out property <easing> snap: Theme.fluent ? cubic-bezier(0, 0, 0, 1) : cubic-bezier(0.42, 1.67, 0.21, 0.9);
+    out property <easing> glide: cubic-bezier(0.05, 0.7, 0.1, 1);
+    out property <easing> fade: cubic-bezier(0.34, 0.8, 0.34, 1);
+    out property <easing> leave: cubic-bezier(0.3, 0, 0.8, 0.15);
+    out property <duration> long: Theme.fluent ? 250ms : 450ms;
+    out property <duration> mid: Theme.fluent ? 200ms : 350ms;
+    out property <duration> short: 160ms;
+    out property <duration> out: 120ms;
+}
+
+export global L {
+    in-out property <bool> ru: true;
+    public pure function t(ru: string, en: string) -> string {
+        L.ru ? ru : en
+    }
+}

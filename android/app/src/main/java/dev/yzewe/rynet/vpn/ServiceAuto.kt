@@ -1,97 +1,47 @@
 package dev.yzewe.rynet.vpn
 
-import android.app.AlarmManager
-import android.app.KeyguardManager
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
-import android.net.IpPrefix
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.VpnService
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
-import dev.yzewe.rynet.Lang
 import dev.yzewe.rynet.R
-import dev.yzewe.rynet.core.CaRoots
 import dev.yzewe.rynet.core.Native
-import dev.yzewe.rynet.core.PingSink
-import dev.yzewe.rynet.core.SpeedSink
-import dev.yzewe.rynet.data.AppIcon
 import dev.yzewe.rynet.data.AutoSelect
 import dev.yzewe.rynet.data.AutoState
-import dev.yzewe.rynet.data.CoreProc
-import dev.yzewe.rynet.data.CoreStats
-import dev.yzewe.rynet.data.Countries
 import dev.yzewe.rynet.data.Diag
-import dev.yzewe.rynet.data.Geo
-import dev.yzewe.rynet.data.GeoDat
-import dev.yzewe.rynet.data.Local
 import dev.yzewe.rynet.data.NetMode
-import dev.yzewe.rynet.data.PingMode
-import dev.yzewe.rynet.data.Pings
 import dev.yzewe.rynet.data.Profile
-import dev.yzewe.rynet.data.Reports
 import dev.yzewe.rynet.data.Selection
 import dev.yzewe.rynet.data.Settings
-import dev.yzewe.rynet.data.SpeedResult
-import dev.yzewe.rynet.data.SpeedRun
-import dev.yzewe.rynet.data.SpeedTest
-import dev.yzewe.rynet.data.Status
-import dev.yzewe.rynet.data.Store
 import dev.yzewe.rynet.data.Subs
-import dev.yzewe.rynet.data.Subscription
-import dev.yzewe.rynet.data.TunRoutes
-import dev.yzewe.rynet.data.Tune
-import dev.yzewe.rynet.data.VpnState
 import dev.yzewe.rynet.data.WhitelistMode
-import dev.yzewe.rynet.data.byRemarks
+import dev.yzewe.rynet.data.text
 import dev.yzewe.rynet.ui.HomeActivity
-import dev.yzewe.rynet.ui.Seed
 import dev.yzewe.rynet.vpn.RynetService.AutoWhy
 import dev.yzewe.rynet.vpn.RynetService.Companion.ACTION_AUTO_UNDO
 import dev.yzewe.rynet.vpn.RynetService.Companion.AUTO
 import dev.yzewe.rynet.vpn.RynetService.Companion.AUTO_DEEP_MS
 import dev.yzewe.rynet.vpn.RynetService.Companion.AUTO_ID
 import dev.yzewe.rynet.vpn.RynetService.Companion.AUTO_WHITELIST_MS
-import dev.yzewe.rynet.vpn.RynetService.Companion.EXTRA_PROFILE
-import dev.yzewe.rynet.vpn.RynetService.Companion.EXTRA_SUB
 import dev.yzewe.rynet.vpn.RynetService.Companion.PING_HOSTS_MS
 import dev.yzewe.rynet.vpn.RynetService.Companion.underlying
 import dev.yzewe.rynet.vpn.RynetService.Live
-import java.net.Inet4Address
-import java.net.InetAddress
-import org.json.JSONArray
-import org.json.JSONObject
 
-internal fun RynetService.forWhitelists(s: Settings, sub: String, title: String?, p: Profile, learned: AutoSelect.Learned): Boolean {
-    val yes = AutoSelect.sig(p) in learned.yes
-    val mark = if (s.autoWlMarked) s.isAutoWl(sub, p.remarks) || Profile.parentOf(p.remarks)?.let { s.isAutoWl(sub, it) } == true else null
-    return (mark ?: (yes || AutoSelect.namedForWhitelists(p.remarks, title))) || yes
-}
+internal fun RynetService.forWhitelists(s: Settings, sub: String, p: Profile, learned: AutoSelect.Learned): Boolean =
+    AutoSelect.sig(p) in learned.yes || AutoSelect.reserve(s, sub, p)
 
 internal fun RynetService.autoDelay(s: Settings, mode: NetMode?): Long? {
     val full = s.autoInterval.takeIf { it > 0 }?.let { it * 60_000L }
     return if (mode == NetMode.Whitelist && s.autoWhitelist == WhitelistMode.Auto) minOf(full ?: Long.MAX_VALUE, AUTO_WHITELIST_MS) else full
 }
 
+internal fun RynetService.tunnelUp(): Boolean = synchronized(lock) { tun != null || handle != 0L }
+
 internal fun RynetService.autoPrepare(names: List<String>) {
-    if (synchronized(lock) { tun != null || handle != 0L }) Native.addHosts(resolveHosts(names, budgetMs = PING_HOSTS_MS).toString())
+    if (tunnelUp()) Native.addHosts(resolveHosts(names, budgetMs = PING_HOSTS_MS).toString())
 }
 
-internal fun RynetService.autoService(): VpnService? = if (synchronized(lock) { tun != null || handle != 0L }) this else null
+internal fun RynetService.autoService(): VpnService? = if (tunnelUp()) this else null
 
 internal fun RynetService.autoPick(requested: Selection, gen: Int): Selection {
     val s = Settings.load(this)
@@ -101,7 +51,7 @@ internal fun RynetService.autoPick(requested: Selection, gen: Int): Selection {
     AutoSelect.publish(this, (prev ?: AutoState()).copy(running = true))
     val st = runCatching {
         AutoSelect.evaluate(this, s, AutoSelect.Run(underlying(), requested, quick = true, service = autoService(), prepare = ::autoPrepare, alive = { gen == generation }))
-    }.onFailure { Diag.event(this, "auto", "state" to "error", "error" to (it.message ?: it.toString())) }.getOrNull()
+    }.onFailure { Diag.event(this, "auto", "state" to "error", "error" to it.text()) }.getOrNull()
     autoFullAt = SystemClock.elapsedRealtime()
     if (st == null) {
         AutoSelect.publish(this, (prev ?: AutoState()).copy(running = false))
@@ -112,7 +62,7 @@ internal fun RynetService.autoPick(requested: Selection, gen: Int): Selection {
     Diag.event(this, "auto", "state" to "picked", "mode" to st.mode.key, "to" to to.profile, "pool" to st.total, "ms" to SystemClock.elapsedRealtime() - t0)
     if (gen == generation && to != requested) {
         Subs.select(this, to)
-        VpnState.publish(this, VpnState(Status.Connecting, to.profile))
+        publishConnecting(to.profile, gen)
     }
     return to
 }
@@ -128,7 +78,7 @@ internal fun RynetService.autoCheck(why: AutoWhy, error: String? = null) {
         try {
             autoRun(l, gen, why, error)
         } catch (e: Throwable) {
-            Diag.event(this, "auto", "state" to "error", "error" to (e.message ?: e.toString()))
+            Diag.event(this, "auto", "state" to "error", "error" to e.text())
             main.post { if (gen == generation) schedule(Settings.load(this)) }
         } finally {
             AutoSelect.load(this)?.takeIf { it.running }?.let { AutoSelect.publish(this, it.copy(running = false)) }
@@ -146,6 +96,7 @@ internal fun RynetService.autoRun(l: Live, gen: Int, why: AutoWhy, error: String
     if (!s.autoSelect) return
     val failed = why == AutoWhy.Failing || why == AutoWhy.Dead
     val prev = AutoSelect.load(this) ?: AutoState()
+    fun plan(st: AutoState) = AutoSelect.publish(this, st.copy(next = System.currentTimeMillis() + (autoDelay(s, st.mode) ?: 0L)))
     fun later() {
         main.post {
             if (gen != generation) return@post
@@ -157,7 +108,7 @@ internal fun RynetService.autoRun(l: Live, gen: Int, why: AutoWhy, error: String
     if (why == AutoWhy.Periodic && !getSystemService(PowerManager::class.java).isInteractive) {
         if (!autoDeferred) Diag.event(this, "auto", "state" to "deferred")
         autoDeferred = true
-        AutoSelect.publish(this, prev.copy(next = System.currentTimeMillis() + (autoDelay(s, prev.mode) ?: 0L)))
+        plan(prev)
         return later()
     }
     autoDeferred = false
@@ -165,7 +116,7 @@ internal fun RynetService.autoRun(l: Live, gen: Int, why: AutoWhy, error: String
     if (why == AutoWhy.Periodic && prev.mode == NetMode.Whitelist) {
         val dueFull = s.autoInterval > 0 && SystemClock.elapsedRealtime() - autoFullAt >= s.autoInterval * 60_000L
         if (!dueFull && !AutoSelect.freeAgain(s, net)) {
-            AutoSelect.publish(this, prev.copy(next = System.currentTimeMillis() + (autoDelay(s, prev.mode) ?: 0L)))
+            plan(prev)
             return later()
         }
     }
@@ -177,7 +128,7 @@ internal fun RynetService.autoRun(l: Live, gen: Int, why: AutoWhy, error: String
     if (!light) autoDeepAt = SystemClock.elapsedRealtime()
     autoFullAt = SystemClock.elapsedRealtime()
     if (gen != generation) return
-    AutoSelect.publish(this, st.copy(next = System.currentTimeMillis() + (autoDelay(s, st.mode) ?: 0L)))
+    plan(st)
     val to = st.chosen
     val held = !failed && why != AutoWhy.Asked && SystemClock.elapsedRealtime() < autoHoldUntil && st.mode == prev.mode
     Diag.event(this, "auto", "state" to "checked", "why" to why.name.lowercase(), "mode" to st.mode.key, "from" to l.profile, "to" to (to?.profile ?: ""), "held" to held, "light" to light)
@@ -222,15 +173,13 @@ internal fun RynetService.autoLook(startId: Int) {
 }
 
 internal fun RynetService.notifyAuto(prev: AutoState, st: AutoState, from: Selection, to: Selection, failed: Boolean) {
-    val nm = getSystemService(NotificationManager::class.java)
-    if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(AUTO) == null) {
-        nm.createNotificationChannel(NotificationChannel(AUTO, getString(R.string.auto_channel), NotificationManager.IMPORTANCE_LOW))
-    }
-    val c = st.candidates
-    val toName = c.firstOrNull { it.selection == to }?.let { listOf(it.flag, it.name).filter(String::isNotBlank).joinToString(" ") } ?: to.profile
-    val toMs = c.firstOrNull { it.selection == to }?.ms?.takeIf { it >= 0 }?.let { getString(R.string.auto_notif_ms, it) }.orEmpty()
-    val fromName = c.firstOrNull { it.selection == from }?.name ?: from.profile
-    val fromMs = c.firstOrNull { it.selection == from }?.ms?.takeIf { it >= 0 }
+    channel(AUTO, R.string.auto_channel, NotificationManager.IMPORTANCE_LOW)
+    val new = st.candidates.firstOrNull { it.selection == to }
+    val old = st.candidates.firstOrNull { it.selection == from }
+    val toName = new?.let { listOf(it.flag, it.name).filter(String::isNotBlank).joinToString(" ") } ?: to.profile
+    val toMs = new?.ms?.takeIf { it >= 0 }?.let { getString(R.string.auto_notif_ms, it) }.orEmpty()
+    val fromName = old?.name ?: from.profile
+    val fromMs = old?.ms?.takeIf { it >= 0 }
     val (title, text) = when {
         st.mode == NetMode.Whitelist && prev.mode != NetMode.Whitelist ->
             getString(R.string.auto_notif_whitelists_title) to
@@ -248,25 +197,9 @@ internal fun RynetService.notifyAuto(prev: AutoState, st: AutoState, from: Selec
                     ?: getString(R.string.auto_notif_switched, toName, toMs)
                 )
     }
-    val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    val undo = PendingIntent.getService(
-        this,
-        5,
-        Intent(this, RynetService::class.java).setAction(ACTION_AUTO_UNDO).putExtra(EXTRA_SUB, from.sub).putExtra(EXTRA_PROFILE, from.profile),
-        flags
+    val why = openHome(6, HomeActivity.EXTRA_AUTO_WHY)
+    post(
+        AUTO_ID, AUTO, title, text, why,
+        actions = listOfNotNull(if (failed) null else action(R.string.auto_notif_undo, command(5, ACTION_AUTO_UNDO, from)), action(R.string.auto_notif_why, why))
     )
-    val why = PendingIntent.getActivity(this, 6, Intent(this, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_AUTO_WHY, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
-    val n = builder(AUTO)
-        .setSmallIcon(notifIcon())
-        .setContentTitle(title)
-        .setContentText(text)
-        .setStyle(Notification.BigTextStyle().bigText(text))
-        .setContentIntent(why)
-        .setAutoCancel(true)
-        .apply {
-            if (!failed) addAction(Notification.Action.Builder(null, getString(R.string.auto_notif_undo), undo).build())
-            addAction(Notification.Action.Builder(null, getString(R.string.auto_notif_why), why).build())
-        }
-        .build()
-    nm.notify(AUTO_ID, n)
 }

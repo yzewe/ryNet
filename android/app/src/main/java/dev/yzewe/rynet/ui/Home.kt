@@ -24,10 +24,7 @@ data class HomeData(
     val chain: Boolean = false,
     val chainOn: Boolean = false,
     val pingWaiting: Boolean = false,
-    val subIndex: Int = 0,
-    val subCount: Int = 1,
     val quickServers: () -> List<SlideItem> = { emptyList() },
-    val quickSubs: () -> List<SlideItem> = { emptyList() },
     val autoOn: Boolean = false,
     val autoSub: String? = null,
     val bg: dev.yzewe.rynet.data.HomeBg = dev.yzewe.rynet.data.HomeBg.Dots
@@ -36,7 +33,6 @@ data class HomeData(
 class HomeActions(
     val onToggle: () -> Unit = {},
     val onServers: () -> Unit = {},
-    val onSubs: () -> Unit = {},
     val onSettings: () -> Unit = {},
     val onSpeed: () -> Unit = {},
     val onChain: () -> Unit = {},
@@ -44,10 +40,6 @@ class HomeActions(
     val onDismissAlert: (String) -> Unit = {},
     val onGeoDownload: () -> Unit = {},
     val onPickServer: (String) -> Unit = {},
-    val onPickSub: (String) -> Unit = {},
-    val onSubStep: (Int) -> Unit = {},
     val onReconnect: () -> Unit = {},
-    val onAutoSwitch: (Boolean) -> Unit = {},
-    val onPing: () -> Unit = {},
-    val onAutoSettings: () -> Unit = {}
+    val onPing: () -> Unit = {}
 )

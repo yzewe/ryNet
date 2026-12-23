@@ -1,15 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_routing_smart">Умный</string>
-    <string name="settings_routing_smart_summary">Российские сайты и локальная сеть — напрямую</string>
-    <string name="settings_routing_subscription">Из подписки</string>
-    <string name="settings_routing_subscription_summary">Правила из подписки</string>
-    <string name="settings_routing_global">Весь трафик</string>
-    <string name="settings_routing_global_summary">Весь трафик через VPN</string>
-    <string name="settings_routing_custom">Своё</string>
-    <string name="settings_routing_custom_summary">Только свои правила</string>
-    <string name="settings_routing_direct">По правилам</string>
-    <string name="settings_routing_direct_summary">Всё напрямую, через VPN только по правилам</string>
     <string name="settings_ping_mode_tcp">TCP</string>
     <string name="settings_ping_mode_tcp_summary">Соединение с сервером</string>
     <string name="settings_ping_mode_icmp">ICMP</string>
@@ -76,13 +66,20 @@
     <string name="settings_app_off_screen">Через 30 мин без экрана</string>
     <string name="settings_app_never">Никогда</string>
     <string name="settings_app_autostart">Автоподключение при запуске</string>
-    <string name="settings_app_autostart_summary">Включать VPN сразу после перезагрузки телефона</string>
+    <string name="settings_app_autostart_summary">Включать VPN сразу после перезагрузки</string>
     <string name="settings_app_background">Не засыпать в фоне</string>
     <string name="settings_app_background_summary">Связь при выключенном экране, выше расход батареи</string>
     <string name="settings_app_remote">Внешнее управление</string>
     <string name="settings_app_remote_summary">Tasker и MacroDroid смогут включать и выключать VPN</string>
     <string name="settings_app_send_logs">Отправка логов</string>
     <string name="settings_app_send_logs_summary">Подробные отчёты помогут быстрее исправлять ошибки</string>
+    <string name="settings_system">Система</string>
+    <string name="settings_system_battery">Без ограничений батареи</string>
+    <string name="settings_system_battery_summary">Система реже останавливает VPN в фоне</string>
+    <string name="settings_system_always_on">Постоянный VPN</string>
+    <string name="settings_system_always_on_summary">Система сама включает VPN и может закрыть интернет без него</string>
+    <string name="settings_system_tile">Плитка в шторке</string>
+    <string name="settings_system_tile_summary">Добавить кнопку VPN в быстрые настройки</string>
     <string name="settings_app_notification">Уведомление</string>
     <string name="settings_app_notify_details">Подробное уведомление</string>
     <string name="settings_app_notify_details_summary">Скорость и трафик прямо в уведомлении</string>
@@ -90,10 +87,6 @@
     <string name="settings_app_live_update_summary">Показатель подключения в строке состояния</string>
     <string name="settings_app_live_update_off">Live Update выключен в системе</string>
     <string name="settings_app_live_update_off_summary">Нажмите, чтобы разрешить его для ryNet</string>
-    <string name="settings_routing">Маршрутизация</string>
-    <string name="settings_rules">Правила</string>
-    <string name="settings_rules_direct">Какие сайты и приложения идут через VPN</string>
-    <string name="settings_rules_custom">Свои правила для сайтов и приложений</string>
     <string name="settings_servers_view">Вид списка</string>
     <string name="settings_servers_columns">Колонки</string>
     <string name="settings_servers_exit_flag">Флаг по IP выхода</string>
@@ -180,7 +173,7 @@
     <string name="settings_icon_keep">Оставить такую</string>
     <string name="settings_icon_apply">Поставить</string>
     <string name="settings_backup_part_subs">Подписки и выбранный сервер</string>
-    <string name="settings_backup_part_routing">Маршрутизация и свои правила</string>
+    <string name="settings_backup_part_routing">Маршруты</string>
     <string name="settings_backup_part_network">Сеть: цепочка, фрагментация, MTU</string>
     <string name="settings_backup_part_ping">Пинг и проверка сервера</string>
     <string name="settings_backup_part_sub_settings">Обновление подписок и HWID</string>
@@ -271,7 +264,7 @@
     <string name="settings_onboarding_field">Подписка или сервер</string>
     <string name="settings_onboarding_paste">Вставить</string>
     <string name="settings_onboarding_fix_hwid">Передать ID устройства (HWID) и повторить</string>
-    <string name="settings_onboarding_scan">Сканировать QR-код</string>
+    <string name="settings_onboarding_qr">QR-код</string>
     <string name="settings_onboarding_continue">Продолжить</string>
     <string name="settings_tv_waiting">Отсканируйте камерой телефона</string>
     <string name="settings_tv_busy">Получение подписок…</string>
@@ -299,12 +292,6 @@
     <string name="settings_back">Назад</string>
     <string name="settings_search_hint">Страна, город или протокол</string>
     <string name="settings_search_clear">Очистить</string>
-    <plurals name="settings_rules_count">
-        <item quantity="one">%1$d правило</item>
-        <item quantity="few">%1$d правила</item>
-        <item quantity="many">%1$d правил</item>
-        <item quantity="other">%1$d правила</item>
-    </plurals>
     <plurals name="settings_backup_subs_count">
         <item quantity="one">%1$d подписка</item>
         <item quantity="few">%1$d подписки</item>
@@ -314,7 +301,7 @@
     <string name="settings_view_groups">По группам</string>
     <string name="settings_view_single">Единый список</string>
     <string name="settings_page_network">Сеть</string>
-    <string name="settings_page_network_summary">Маршрутизация, DNS, обход блокировок</string>
+    <string name="settings_page_network_summary">Маршруты, DNS, обход блокировок</string>
     <string name="settings_page_servers">Серверы</string>
     <string name="settings_page_servers_summary">Вид списка и сортировка</string>
     <string name="settings_page_ping">Пинг и проверка</string>

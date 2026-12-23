@@ -8,8 +8,6 @@ import java.util.Date
 
 private val RU get() = Lang.locale
 
-fun date(ms: Long): String = DateFormat.getDateInstance(DateFormat.SHORT, RU).format(Date(ms))
-
 fun time(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT, RU).format(Date(ms))
 
 fun ago(res: Resources, ms: Long, now: Long = System.currentTimeMillis()): String {

@@ -5,10 +5,6 @@ package dev.yzewe.rynet.ui
 import android.content.res.Resources
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -95,7 +91,7 @@ internal fun errorReason(res: Resources, message: String?): ErrorReason {
 }
 
 @Composable
-internal fun ConnectError(message: String?, onRetry: () -> Unit, onServers: () -> Unit, modifier: Modifier = Modifier, align: Alignment.Horizontal = Alignment.CenterHorizontally) {
+internal fun ConnectError(message: String?, onRetry: () -> Unit, onServers: (() -> Unit)?, modifier: Modifier = Modifier, align: Alignment.Horizontal = Alignment.CenterHorizontally) {
     val res = LocalResources.current
     val reason = remember(message, res) { errorReason(res, message) }
     Column(modifier.fillMaxWidth(), horizontalAlignment = align) {
@@ -106,10 +102,10 @@ internal fun ConnectError(message: String?, onRetry: () -> Unit, onServers: () -
 }
 
 @Composable
-internal fun RetryActions(onRetry: () -> Unit, onServers: () -> Unit, modifier: Modifier = Modifier) {
+internal fun RetryActions(onRetry: () -> Unit, onServers: (() -> Unit)?, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PillButton(stringResource(R.string.connect_error_retry), onRetry, haptic = Haptic.Confirm, leading = { Icon(Glyph.Refresh, null, modifier = Modifier.size(22.dp)) })
-        PillButton(stringResource(R.string.connect_error_another_server), onServers, accent = false)
+        if (onServers != null) PillButton(stringResource(R.string.connect_error_another_server), onServers, accent = false)
     }
 }
 
@@ -134,7 +130,7 @@ private fun ReasonCard(reason: ErrorReason) {
             }
         }
         val details = reason.details ?: return@Column
-        AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        AnimatedVisibility(open) {
             Text(
                 details,
                 style = MaterialTheme.typography.bodySmall,

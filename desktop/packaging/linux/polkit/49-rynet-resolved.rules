@@ -1,0 +1,10 @@
+polkit.addRule(function(action, subject) {
+    var ids = [
+        "org.freedesktop.resolve1.set-dns-servers",
+        "org.freedesktop.resolve1.set-domains",
+        "org.freedesktop.resolve1.set-default-route",
+        "org.freedesktop.resolve1.revert"
+    ];
+    if (ids.indexOf(action.id) >= 0 && subject.local && subject.active)
+        return polkit.Result.YES;
+});

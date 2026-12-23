@@ -1,6 +1,5 @@
 package dev.yzewe.rynet.ui
 
-import android.content.Intent
 import android.content.res.Resources
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,8 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -45,9 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -67,11 +62,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.Plugins
 import dev.yzewe.rynet.data.Subs
+import dev.yzewe.rynet.data.readLimited
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +102,11 @@ private fun dangerText(res: Resources, key: String): String = when (key) {
     else -> ""
 }
 
+private fun extras(res: Resources, m: Plugins.Manifest, hosts: ImageVector): List<Item> = listOfNotNull(
+    m.hosts.takeIf { it.isNotEmpty() }?.let { Item(hosts, res.getString(R.string.plugins_more_hosts), it.joinToString(", "), onClick = null) },
+    if (m.storage) Item(Glyph.Data, res.getString(R.string.plugins_storage), res.getString(R.string.plugins_storage_text), onClick = null) else null
+)
+
 private fun dangerGlyph(key: String): ImageVector = when (key) {
     "net_any" -> Glyph.Globe
     "net_lan" -> Glyph.Lan
@@ -116,30 +116,16 @@ private fun dangerGlyph(key: String): ImageVector = when (key) {
     else -> Glyph.Shield
 }
 
-private fun readAll(ctx: android.content.Context, uri: android.net.Uri): ByteArray = ctx.contentResolver.openInputStream(uri)!!.use { s ->
-    val out = java.io.ByteArrayOutputStream()
-    val buf = ByteArray(64 * 1024)
-    while (true) {
-        val n = s.read(buf)
-        if (n < 0) break
-        out.write(buf, 0, n)
-        require(out.size() <= MAX_PLUGIN) { ctx.getString(R.string.plugins_too_large) }
-    }
-    out.toByteArray()
-}
+private fun readAll(ctx: android.content.Context, uri: android.net.Uri): ByteArray =
+    ctx.contentResolver.openInputStream(uri)!!.readLimited(MAX_PLUGIN) ?: error(ctx.getString(R.string.plugins_too_large))
 
 private fun sizeLine(size: Long, sha: String) = "${size / 1024} KB · SHA-256 ${sha.take(12)}…"
 
 private fun expiryDate(unix: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(unix * 1000))
 
-private fun versionLine(m: Plugins.Manifest) = m.version
-
 @Composable
 private fun PluginTile(m: Plugins.Manifest, on: Boolean, size: Dp) {
-    val c = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (on) c.secondaryContainer else c.surfaceContainerHighest, Springs.effects(), label = "tileBg")
-    val fg by animateColorAsState(if (on) c.primary else c.onSurfaceVariant, Springs.effects(), label = "tileFg")
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(bg), contentAlignment = Alignment.Center) {
+    RowTile(on, size) { fg ->
         val custom = remember(m.icon) { m.icon.takeIf { it.isNotEmpty() }?.let(SvgIcon::of) }
         Icon(custom ?: kindGlyph(m), null, tint = fg, modifier = Modifier.size(size * 0.5f))
     }
@@ -180,7 +166,7 @@ fun PluginsScreen(onOpen: (String) -> Unit, onBack: () -> Unit, incoming: androi
             val r = withContext(Dispatchers.IO) {
                 runCatching {
                     Plugins.dir(ctx).mkdirs()
-                    Plugins.init(ctx)
+                    Plugins.init(ctx, installing = true)
                     val bytes = readAll(ctx, uri)
                     bytes to Plugins.inspect(bytes)
                 }
@@ -203,26 +189,14 @@ fun PluginsScreen(onOpen: (String) -> Unit, onBack: () -> Unit, incoming: androi
         onBack,
         floatingActionButton = {
             if (!plugins.isNullOrEmpty()) {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        view.haptic(Haptic.Tap)
-                        choose()
-                    },
-                    icon = { Icon(Glyph.Add, null) },
-                    text = { Text(stringResource(R.string.plugins_install_plugin)) },
-                    modifier = Modifier.shadow(6.dp, androidx.compose.foundation.shape.RoundedCornerShape(16.dp), ambientColor = RaisedShade, spotColor = RaisedShade),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
-                )
+                AddFab(stringResource(R.string.plugins_install_plugin)) { choose() }
             }
         },
         bottom = 96.dp
     ) {
         val list = plugins ?: return@PageScaffold
         if (list.isEmpty()) {
-            item(key = "empty") { Box(Modifier.enter(0)) { EmptyPlugins(choose) } }
+            item(key = "empty") { Box(Modifier.enter(0)) { EmptyPage(Glyph.Extension, stringResource(R.string.plugins_empty), stringResource(R.string.plugins_empty_text), stringResource(R.string.plugins_pick), Glyph.Download) { choose() } } }
         }
         list.forEachIndexed { i, p ->
             item(key = p.manifest.id) {
@@ -272,23 +246,6 @@ fun PluginsScreen(onOpen: (String) -> Unit, onBack: () -> Unit, incoming: androi
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EmptyPlugins(onPick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(top = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(112.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(c.secondaryContainer), contentAlignment = Alignment.Center) {
-            Icon(Glyph.Extension, null, tint = c.primary, modifier = Modifier.size(52.dp))
-        }
-        Spacer(Modifier.height(24.dp))
-        Text(stringResource(R.string.plugins_empty), style = MaterialTheme.typography.titleLarge, color = c.onSurface)
-        Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.plugins_empty_text), style = PageType.rowSummary, color = c.onSurfaceVariant, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(24.dp))
-        PillButton(stringResource(R.string.plugins_pick), onPick, leading = { Icon(Glyph.Download, null, Modifier.size(20.dp)) })
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
 private fun PluginInstallSheet(ins: Plugins.Inspect, onInstall: (List<String>) -> Unit, onDismiss: () -> Unit) {
     val m = ins.manifest
     val c = MaterialTheme.colorScheme
@@ -299,7 +256,7 @@ private fun PluginInstallSheet(ins: Plugins.Inspect, onInstall: (List<String>) -
         stringResource(if (ins.installed != null) R.string.plugins_update_title else R.string.plugins_install_title),
         onDismiss,
         footer = {
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SheetButtons {
                 PillButton(stringResource(R.string.plugins_cancel), onDismiss, Modifier.weight(1f), accent = false)
                 PillButton(
                     stringResource(if (ins.installed != null) R.string.plugins_update else R.string.plugins_install),
@@ -310,7 +267,7 @@ private fun PluginInstallSheet(ins: Plugins.Inspect, onInstall: (List<String>) -
         },
     ) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).verticalScroll(rememberScrollState())) {
-            val version = ins.installed?.let { "$it → ${m.version}" } ?: versionLine(m)
+            val version = ins.installed?.let { "$it → ${m.version}" } ?: m.version
             PluginHead(m, version, true, 64.dp, MaterialTheme.typography.headlineSmall)
             if (m.description.isNotEmpty()) {
                 Text(m.description, style = PageType.rowSummary, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp).padding(top = 12.dp))
@@ -318,11 +275,8 @@ private fun PluginInstallSheet(ins: Plugins.Inspect, onInstall: (List<String>) -
             if (ins.conflicts.isNotEmpty()) {
                 NoticeBlock(Glyph.Warning, stringResource(R.string.plugins_conflict, ins.conflicts.joinToString(", ")), Modifier.padding(top = 16.dp), error = true)
             }
-            val access = asked.map { key -> Item(dangerGlyph(key), MaterialShapes.Cookie7Sided, dangerTitle(res, key, m), dangerText(res, key), granted[key] == true) { granted[key] = granted[key] != true } } +
-                listOfNotNull(
-                    m.hosts.takeIf { it.isNotEmpty() }?.let { Item(Glyph.Link, MaterialShapes.Cookie6Sided, stringResource(R.string.plugins_more_hosts), it.joinToString(", "), onClick = null) },
-                    if (m.storage) Item(Glyph.Data, MaterialShapes.Cookie6Sided, stringResource(R.string.plugins_storage), stringResource(R.string.plugins_storage_text), onClick = null) else null,
-                )
+            val access = asked.map { key -> Item(dangerGlyph(key), dangerTitle(res, key, m), dangerText(res, key), granted[key] == true) { granted[key] = granted[key] != true } } +
+                extras(res, m, Glyph.Link)
             if (access.isNotEmpty()) {
                 Header(stringResource(R.string.plugins_permissions))
                 Group(access)
@@ -460,7 +414,7 @@ fun PluginScreen(id: String, onBack: () -> Unit) {
                 Group(
                     listOf(
                         Item(
-                            Glyph.Info, MaterialShapes.Cookie6Sided, stringResource(R.string.plugins_about),
+                            Glyph.Info, stringResource(R.string.plugins_about),
                             if (logs.isEmpty()) null else pluralStringResource(R.plurals.plugins_log_count, logs.size, logs.size)
                         ) { sheet = "about" },
                     ),
@@ -475,7 +429,7 @@ fun PluginScreen(id: String, onBack: () -> Unit) {
                     leading = { Icon(Glyph.Delete, null, Modifier.size(20.dp)) }
                 )
                 Text(
-                    stringResource(R.string.plugins_version_line, versionLine(m)),
+                    stringResource(R.string.plugins_version_line, m.version),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.outline,
                     textAlign = TextAlign.Center,
@@ -577,29 +531,27 @@ private fun AboutSheet(p: Plugins.Info, logs: List<Plugins.LogLine>, onToggle: (
                 Group(
                     p.dangerous.map { key ->
                         val on = key !in p.denied
-                        Item(dangerGlyph(key), MaterialShapes.Cookie7Sided, dangerTitle(res, key, m), dangerText(res, key), on) { onToggle(key, !on) }
+                        Item(dangerGlyph(key), dangerTitle(res, key, m), dangerText(res, key), on) { onToggle(key, !on) }
                     }
                 )
             }
             Header(stringResource(R.string.plugins_log))
             Group(
                 listOfNotNull(
-                    if (logs.isNotEmpty()) Item(Glyph.Delete, MaterialShapes.Cookie6Sided, stringResource(R.string.plugins_log_clear), null, action = true, onClick = onClear) else null
+                    if (logs.isNotEmpty()) Item(Glyph.Delete, stringResource(R.string.plugins_log_clear), null, action = true, onClick = onClear) else null
                 ),
                 top = { GroupCard { LogText(logs) } }
             )
             Header(stringResource(R.string.plugins_details))
             Group(
                 listOfNotNull(
-                    Item(Glyph.Code, MaterialShapes.Cookie6Sided, stringResource(R.string.plugins_version), versionLine(m), onClick = null),
+                    Item(Glyph.Code, stringResource(R.string.plugins_version), m.version, onClick = null),
                     m.homepage.takeIf { it.isNotEmpty() }?.let { url ->
-                        Item(Glyph.Link, MaterialShapes.Cookie6Sided, stringResource(R.string.plugins_website), url) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) } }
+                        Item(Glyph.Link, stringResource(R.string.plugins_website), url) { ctx.openLink(url) }
                     },
-                    Item(Glyph.Copy, MaterialShapes.Cookie6Sided, "ID", if (copied == "id") done else m.id, action = true) { copy("id", m.id) },
-                    Item(Glyph.Lock, MaterialShapes.Cookie6Sided, "SHA-256", if (copied == "sha") done else sizeLine(p.size, p.sha256), action = true) { copy("sha", p.sha256) },
-                    m.hosts.takeIf { it.isNotEmpty() }?.let { Item(Glyph.Globe, MaterialShapes.Cookie6Sided, stringResource(R.string.plugins_more_hosts), it.joinToString(", "), onClick = null) },
-                    if (m.storage) Item(Glyph.Data, MaterialShapes.Cookie6Sided, stringResource(R.string.plugins_storage), stringResource(R.string.plugins_storage_text), onClick = null) else null,
-                )
+                    Item(Glyph.Copy, "ID", if (copied == "id") done else m.id, action = true) { copy("id", m.id) },
+                    Item(Glyph.Lock, "SHA-256", if (copied == "sha") done else sizeLine(p.size, p.sha256), action = true) { copy("sha", p.sha256) },
+                ) + extras(res, m, Glyph.Globe)
             )
         }
     }
@@ -713,7 +665,7 @@ internal fun PluginForm(fields: List<Plugins.Field>, current: JSONObject, secret
     @Composable
     fun FieldRow(f: Plugins.Field) {
         when (f.type) {
-            "bool" -> SettingRow(Item(fieldGlyph(f), MaterialShapes.Cookie6Sided, f.label, f.help.ifEmpty { null }, flags[f.key] == true) {
+            "bool" -> SettingRow(Item(fieldGlyph(f), f.label, f.help.ifEmpty { null }, flags[f.key] == true) {
                 flags[f.key] = flags[f.key] != true
                 commit()
             })
@@ -729,7 +681,7 @@ internal fun PluginForm(fields: List<Plugins.Field>, current: JSONObject, secret
                 commit()
             }
 
-            else -> SettingRow(Item(fieldGlyph(f), MaterialShapes.Cookie6Sided, f.label + if (f.required) " *" else "", summary(f), action = true) { editing = f })
+            else -> SettingRow(Item(fieldGlyph(f), f.label + if (f.required) " *" else "", summary(f), action = true) { editing = f })
         }
     }
 

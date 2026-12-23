@@ -1,8 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::task::{Poll, Waker};
 
-use rynet_plugin_sdk::{self as sdk, Config, Plugin, Value, crypto, json};
+use rynet_plugin_sdk::{self as sdk, Config, Plugin, Value, b64, crypto, json};
 
 pub mod obf;
 pub mod pipe;
@@ -20,6 +21,7 @@ const REJECT_AFTER: u64 = 180_000;
 const REKEY_TIMEOUT: u32 = 5_000;
 const REKEY_ATTEMPT: u64 = 90_000;
 const KEEPALIVE: u32 = 10_000;
+const UNANSWERED: u64 = 15_000;
 const COOKIE_TTL: u64 = 120_000;
 const REKEY_AFTER_MESSAGES: u64 = 1 << 60;
 const REJECT_AFTER_MESSAGES: u64 = u64::MAX - (1 << 13);
@@ -153,7 +155,9 @@ struct State {
     last_mac1: Option<[u8; 16]>,
     cookie: Option<([u8; 16], u64)>,
     last_sent: u64,
+    last_seen: u64,
     last_data: u64,
+    unanswered: Option<u64>,
     last_ts: u64,
 }
 
@@ -183,40 +187,18 @@ pub struct Wg {
     cookie_key: [u8; 32],
     st: RefCell<State>,
     sock: RefCell<Option<Rc<Pipe>>>,
+    moved: Cell<Option<Waker>>,
     route: Cell<usize>,
     tun: RefCell<Option<Rc<sdk::Tun>>>,
     handshaking: Cell<bool>,
     keepalive_armed: Cell<bool>,
+    answer_armed: Cell<bool>,
 }
 
 pub fn key32(s: &str) -> Option<[u8; 32]> {
     let s = s.trim();
-    let v = if s.len() == 64 { obf::hex(s)? } else { b64(s)? };
+    let v = if s.len() == 64 { sdk::unhex(s)? } else { b64::decode(s)? };
     v.try_into().ok()
-}
-
-fn b64(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut acc = 0u32;
-    let mut bits = 0;
-    for c in s.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' | b'-' => 62,
-            b'/' | b'_' => 63,
-            b'=' => break,
-            _ => return None,
-        };
-        acc = (acc << 6) | u32::from(v);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-        }
-    }
-    Some(out)
 }
 
 pub fn settings(v: &Value, server: (String, u16)) -> Result<Settings, String> {
@@ -273,7 +255,7 @@ pub fn settings(v: &Value, server: (String, u16)) -> Result<Settings, String> {
             let parts: Vec<u8> = s.split(',').filter_map(|p| p.trim().parse().ok()).collect();
             match parts.len() {
                 3 => Some([parts[0], parts[1], parts[2]]),
-                _ => b64(s.trim()).filter(|b| b.len() == 3).map(|b| [b[0], b[1], b[2]]),
+                _ => b64::decode(&s).filter(|b| b.len() == 3).map(|b| [b[0], b[1], b[2]]),
             }
         }
         Some(_) => return Err("reserved must be three numbers".into()),
@@ -315,6 +297,40 @@ pub fn settings(v: &Value, server: (String, u16)) -> Result<Settings, String> {
 }
 
 impl Wg {
+    fn set_sock(&self, p: Option<Rc<Pipe>>) {
+        *self.sock.borrow_mut() = p;
+        if let Some(w) = self.moved.take() {
+            w.wake();
+        }
+    }
+
+    async fn other_sock(&self, old: Option<&Rc<Pipe>>) -> Rc<Pipe> {
+        std::future::poll_fn(|cx| match self.sock.borrow().as_ref() {
+            Some(s) if old.is_none_or(|o| !Rc::ptr_eq(o, s)) => Poll::Ready(s.clone()),
+            _ => {
+                self.moved.set(Some(cx.waker().clone()));
+                Poll::Pending
+            }
+        })
+        .await
+    }
+
+    async fn keep_alive(self: Rc<Self>) {
+        let every = u64::from(self.s.keepalive) * 1000;
+        loop {
+            let quiet = {
+                let st = self.st.borrow();
+                sdk::now_ms().saturating_sub(st.last_sent.max(st.last_seen))
+            };
+            if quiet >= every {
+                self.outgoing(&[]);
+                sdk::sleep(every as u32).await;
+            } else {
+                sdk::sleep((every - quiet) as u32).await;
+            }
+        }
+    }
+
     fn send_udp(&self, p: &[u8]) {
         let s = self.sock.borrow().clone();
         if let Some(s) = s {
@@ -387,6 +403,7 @@ impl Wg {
         let [send, recv] = kdf::<2>(&ck, b"");
         let local = hs.local;
         st.hs = None;
+        st.unanswered = None;
         st.prev = st.cur.take();
         st.cur = Some(Session { send, recv, local, remote: sender, sent: 0, born: sdk::now_ms(), replay: Replay::default() });
         if self.s.routes.len() > 1 {
@@ -448,11 +465,39 @@ impl Wg {
             }
             st.queue.push_back(pkt.to_vec());
         }
+        let waits = out.is_some() && !pkt.is_empty();
+        if waits {
+            st.unanswered.get_or_insert(now);
+        }
         drop(st);
         if stale {
             self.kick();
         }
+        if waits {
+            self.await_answer();
+        }
         out
+    }
+
+    fn await_answer(self: &Rc<Self>) {
+        if self.answer_armed.replace(true) {
+            return;
+        }
+        let me = self.clone();
+        sdk::spawn(async move {
+            loop {
+                let Some(since) = me.st.borrow().unanswered else { break };
+                let waited = sdk::now_ms() - since;
+                if waited >= UNANSWERED {
+                    sdk::debug!("no answer for 15 s, a new handshake");
+                    me.st.borrow_mut().unanswered = None;
+                    me.kick();
+                    break;
+                }
+                sdk::sleep((UNANSWERED - waited) as u32).await;
+            }
+            me.answer_armed.set(false);
+        });
     }
 
     fn outgoing(self: &Rc<Self>, pkt: &[u8]) {
@@ -536,6 +581,8 @@ impl Wg {
             if !s.replay.accept(counter) {
                 return;
             }
+            st.unanswered = None;
+            st.last_seen = now;
             n
         };
         if n == 0 {
@@ -572,6 +619,7 @@ impl Wg {
 
     async fn connect_udp(&self) {
         let mut refused = 0;
+        let mut pause = 2000;
         loop {
             let r = &self.s.routes[self.route.get() % self.s.routes.len()];
             match Pipe::open(r, &self.public, &self.s.peer).await {
@@ -579,7 +627,7 @@ impl Wg {
                     if self.s.routes.len() > 1 {
                         sdk::debug!("trying {}", r.label());
                     }
-                    *self.sock.borrow_mut() = Some(Rc::new(p));
+                    self.set_sock(Some(Rc::new(p)));
                     return;
                 }
                 Err(e) => {
@@ -601,7 +649,8 @@ impl Wg {
                         continue;
                     }
                     sdk::warn!("{}: {e}", r.label());
-                    sdk::sleep(2000).await;
+                    sdk::sleep(pause).await;
+                    pause = (pause * 2).min(16_000);
                 }
             }
         }
@@ -609,7 +658,7 @@ impl Wg {
 
     async fn next_route(&self) {
         self.route.set(self.route.get() + 1);
-        self.sock.borrow_mut().take();
+        self.set_sock(None);
         self.connect_udp().await;
     }
 }
@@ -632,10 +681,12 @@ impl Plugin for Wg {
             s,
             st: RefCell::new(State::default()),
             sock: RefCell::new(None),
+            moved: Cell::new(None),
             route: Cell::new(0),
             tun: RefCell::new(None),
             handshaking: Cell::new(false),
             keepalive_armed: Cell::new(false),
+            answer_armed: Cell::new(false),
         })
     }
 
@@ -650,39 +701,25 @@ impl Plugin for Wg {
         let me = self.clone();
         sdk::spawn(async move {
             let mut buf = vec![0u8; 65536];
+            let mut sock = me.other_sock(None).await;
             loop {
-                let sock = me.sock.borrow().clone();
-                let Some(sock) = sock else {
-                    sdk::sleep(200).await;
-                    continue;
-                };
-                match sdk::timeout(1000, sock.recv(&mut buf)).await {
-                    Ok(n) => me.incoming(&mut buf[..n]),
-                    Err(e) if e.code == sdk::abi::err::TIMEOUT => {}
-                    Err(e) => {
-                        let current = me.sock.borrow().as_ref().is_some_and(|s| Rc::ptr_eq(s, &sock));
-                        if !current {
-                            continue;
+                match sdk::race(sock.recv(&mut buf), me.other_sock(Some(&sock))).await {
+                    Ok(Ok(n)) => me.incoming(&mut buf[..n]),
+                    Ok(Err(e)) => {
+                        if me.sock.borrow().as_ref().is_some_and(|s| Rc::ptr_eq(s, &sock)) {
+                            sdk::warn!("{}: {e}", sock.route.label());
+                            me.set_sock(None);
+                            sdk::sleep(1000).await;
+                            me.connect_udp().await;
                         }
-                        sdk::warn!("{}: {e}", sock.route.label());
-                        me.sock.borrow_mut().take();
-                        sdk::sleep(1000).await;
-                        me.connect_udp().await;
+                        sock = me.other_sock(Some(&sock)).await;
                     }
+                    Err(next) => sock = next,
                 }
             }
         });
         if self.s.keepalive > 0 {
-            let me = self.clone();
-            sdk::spawn(async move {
-                let every = me.s.keepalive * 1000;
-                loop {
-                    sdk::sleep(every).await;
-                    if sdk::now_ms() - me.st.borrow().last_sent >= u64::from(every) {
-                        me.outgoing(&[]);
-                    }
-                }
-            });
+            sdk::spawn(self.clone().keep_alive());
         }
         let mut buf = vec![0u8; 65536];
         loop {
@@ -700,10 +737,7 @@ impl Plugin for Wg {
 
 
 pub fn parse_link(link: &str) -> sdk::Result<Value> {
-    let l = sdk::link::Link::parse(link).ok_or_else(|| sdk::Error::invalid("not a link"))?;
-    if !matches!(l.scheme.as_str(), "wireguard" | "wg" | "awg") {
-        return Err(sdk::Error::invalid("not a wireguard link"));
-    }
+    let l = sdk::link::Link::parse_as(link, &["wireguard", "wg", "awg"], "not a wireguard link")?;
     let private = l.any(&["privatekey", "private_key", "secretkey"]).map(String::from).unwrap_or_else(|| l.user.clone());
     let mut s = json!({
         "server": l.host,

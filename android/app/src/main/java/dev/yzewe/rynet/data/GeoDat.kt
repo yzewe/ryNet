@@ -1,251 +1,187 @@
 package dev.yzewe.rynet.data
 
 import android.content.Context
-import java.io.EOFException
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.provider.OpenableColumns
+import dev.yzewe.rynet.R
+import dev.yzewe.rynet.core.Native
 import java.io.File
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
+
+data class GeoSource(val id: String, val name: String, val url: String = "") {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("url", url)
+
+    companion object {
+        private val ID = Regex("^s[0-9a-f]{8}$")
+
+        fun of(o: JSONObject): GeoSource? = GeoSource(o.optString("id"), o.optString("name").take(80), o.optString("url")).takeIf { ID.matches(it.id) && (it.url.isEmpty() || isHttp(it.url)) }
+
+        fun fromJson(a: JSONArray?): List<GeoSource> = a.objects().mapNotNull(::of).distinctBy { it.id }
+    }
+}
 
 object GeoDat {
-    private val OWN = Regex("^d[0-9a-f]{8}-")
-    private val REF = Regex("\"(geosite|geoip):(!?)([A-Za-z0-9._@!-]+)\"", RegexOption.IGNORE_CASE)
-    private val KINDS = listOf("geosite" to "Geositeurl", "geoip" to "Geoipurl")
-    private const val MAX_ENTRY = 64 shl 20
-    private const val MAX_REFS = 128
+    class Info(val sites: Boolean, val count: Int, val updated: Long)
 
-    fun isOwn(name: String) = OWN.containsMatchIn(name)
+    private const val MAX = 256L shl 20
 
-    private fun url(o: JSONObject, key: String): String? {
-        val k = o.keys().asSequence().firstOrNull { it.equals(key, ignoreCase = true) } ?: return null
-        return o.optString(k).trim().takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+    val busy = MutableStateFlow(emptyMap<String, Int>())
+    private val lock = Any()
+
+    private fun call(ctx: Context, op: String, geo: List<GeoSource>, vararg args: Pair<String, Any?>): Any? {
+        val arg = JSONObject().put("geo", JSONArray(geo.map { it.id }))
+        args.forEach { (k, v) -> arg.put(k, v) }
+        return JSONTokener(Native.geo(Geo.dir(ctx).path, op, arg.toString())).nextValue()
+    }
+
+    fun source(ctx: Context, url: String): GeoSource = GeoSource.of(call(ctx, "source", emptyList(), "url" to url) as JSONObject) ?: error(url)
+
+    fun source(ctx: Context, file: Uri): GeoSource {
+        val name = ctx.contentResolver.query(file, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        return GeoSource("s" + digest("$file ${System.nanoTime()}", 4), name.orEmpty().ifBlank { "geo.dat" })
+    }
+
+    fun infos(ctx: Context, geo: List<GeoSource>): Map<String, Info> {
+        if (geo.isEmpty()) return emptyMap()
+        val all = call(ctx, "info", geo) as JSONArray
+        return geo.mapIndexedNotNull { i, s -> all.optJSONObject(i)?.let { s.id to Info(it.optString("kind") == "geosite", it.optInt("count"), it.optLong("updated")) } }.toMap()
+    }
+
+    fun names(ctx: Context, geo: List<GeoSource>, kind: String): List<Pair<String, Int>> {
+        val all = call(ctx, "names", geo, "kind" to kind) as JSONArray
+        return List(all.length()) { i -> all.getJSONArray(i).let { it.getString(0) to it.getInt(1) } }
+    }
+
+    fun rules(ctx: Context, s: Settings): String = s.effectiveRules().let { text ->
+        if (s.geoSources.isEmpty()) text else runCatching { call(ctx, "rules", s.geoSources, "text" to text) as String }.getOrDefault(text)
+    }
+
+    fun counts(ctx: Context, geo: List<GeoSource>, items: List<Pair<String, String>>): List<Int> {
+        val list = JSONArray(items.map { (kind, name) -> JSONObject().put("kind", kind).put("name", name) })
+        return runCatching { (call(ctx, "counts", geo, "items" to list) as JSONArray).let { a -> List(a.length(), a::getInt) } }.getOrDefault(items.map { -1 })
+    }
+
+    fun cover(ctx: Context, geo: List<GeoSource>, kind: String, values: List<String>, sources: JSONArray): List<Int> = runCatching {
+        (call(ctx, "cover", geo, "kind" to kind, "values" to JSONArray(values), "sources" to sources) as JSONArray).let { a -> List(a.length(), a::getInt) }
+    }.getOrDefault(emptyList())
+
+    fun localize(ctx: Context, routing: String): String = runCatching { call(ctx, "localize", emptyList(), "text" to routing) as String }.getOrDefault(routing)
+
+    fun remove(ctx: Context, id: String) {
+        synchronized(lock) { runCatching { call(ctx, "remove", emptyList(), "tag" to id) } }
+    }
+
+    private fun part(ctx: Context, s: GeoSource, ext: String) = File(Geo.dir(ctx), "src-${s.id}.$ext")
+
+    private fun put(ctx: Context, s: GeoSource, file: File) = call(ctx, "put", emptyList(), "tag" to s.id, "file" to file.path)
+
+    fun load(ctx: Context, s: GeoSource, force: Boolean = true) {
+        val etag = part(ctx, s, "etag")
+        if (force) busy.update { it + (s.id to -1) }
+        try {
+            synchronized(lock) {
+                if (!force && (Geo.fresh(etag) || s !in Settings.load(ctx).geoSources)) return
+                fetch(ctx, s.url, etag, part(ctx, s, "tmp"), infos(ctx, listOf(s)).isNotEmpty(), 15, true, { n -> busy.update { it + (s.id to n) } }) { put(ctx, s, it) }
+            }
+        } finally {
+            busy.update { it - s.id }
+        }
+    }
+
+    fun load(ctx: Context, s: GeoSource, file: Uri) {
+        busy.update { it + (s.id to -1) }
+        try {
+            temp(part(ctx, s, "tmp")) { tmp ->
+                ctx.contentResolver.openInputStream(file)!!.use { save(ctx, it, tmp) {} }
+                put(ctx, s, tmp)
+                part(ctx, s, "etag").writeText("")
+            }
+        } finally {
+            busy.update { it - s.id }
+        }
+    }
+
+    fun refresh(ctx: Context, geo: List<GeoSource>) {
+        val metered = ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+        val old = geo.filter { s -> s.url.isNotEmpty() && part(ctx, s, "etag").let { !it.exists() || !metered && !Geo.fresh(it) } }
+        if (old.isNotEmpty()) Thread { old.forEach { s -> runCatching { load(ctx, s, force = false) } } }.start()
+    }
+
+    fun update(ctx: Context, routing: String) {
+        for (w in (call(ctx, "wants", emptyList(), "text" to routing) as JSONArray).objects()) {
+            val (kind, tag, url) = listOf("kind", "tag", "url").map(w::getString)
+            if (!publicHost(url)) continue
+            runCatching {
+                fetch(ctx, url, File(Geo.dir(ctx), "$kind-$tag.etag"), File.createTempFile("geo", ".dat", ctx.cacheDir), w.getBoolean("ready"), 5, false, {}) {
+                    call(ctx, "extract", emptyList(), "kind" to kind, "tag" to tag, "names" to w["names"], "file" to it.path)
+                }
+            }
+        }
     }
 
     internal fun publicHost(url: String): Boolean = runCatching {
         val host = URL(url).host.trim('[', ']')
         if (host.isEmpty() || host.equals("localhost", true) || host.endsWith(".localhost", true) || host.endsWith(".local", true)) return false
-        java.net.InetAddress.getAllByName(host).none { a ->
-            val b = a.address
-            a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress || a.isMulticastAddress ||
-                (b.size == 4 && (b[0].toInt() == 0 || b[0].toInt() == 100 && (b[1].toInt() and 0xc0) == 64 || b[0].toInt() == -87 && b[1].toInt() == -2)) ||
-                (b.size == 16 && (b[0].toInt() and 0xfe) == 0xfc)
-        }
+        java.net.InetAddress.getAllByName(host).none(SubIcon::local)
     }.getOrDefault(false)
 
-    private fun tag(url: String): String {
-        val d = java.security.MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
-        return "d" + d.take(4).joinToString("") { "%02x".format(it) }
-    }
-
-    private fun refs(text: String, kind: String): Set<String> = REF.findAll(text).filter { it.groupValues[1].equals(kind, true) }
-        .map { it.groupValues[3].lowercase() }
-        .filter { !isOwn(it) && !(kind == "geoip" && it == "private") }
-        .distinct()
-        .take(MAX_REFS)
-        .toSet()
-
-    private fun file(ctx: Context, kind: String, tag: String, name: String) = File(Geo.dir(ctx), "$kind-$tag-$name.list")
-
-    fun localize(ctx: Context, routing: String): String {
-        val o = runCatching { JSONObject(routing) }.getOrNull() ?: return routing
-        val tags = KINDS.mapNotNull { (kind, key) -> url(o, key)?.let { kind to tag(it) } }.toMap()
-        if (tags.isEmpty()) return routing
-        return REF.replace(routing) { m ->
-            val kind = m.groupValues[1].lowercase()
-            val name = m.groupValues[3].lowercase()
-            val tag = tags[kind]
-            if (tag != null && file(ctx, kind, tag, name).exists()) "\"$kind:${m.groupValues[2]}$tag-$name\"" else m.value
-        }
-    }
-
-    fun update(ctx: Context, routing: String) {
-        val o = runCatching { JSONObject(routing) }.getOrNull() ?: return
-        for ((kind, key) in KINDS) {
-            val url = url(o, key) ?: continue
-            val wanted = refs(routing, kind)
-            if (wanted.isEmpty()) continue
-            runCatching { fetch(ctx, kind, url, tag(url), wanted) }
-        }
-    }
-
-    private fun fetch(ctx: Context, kind: String, url: String, tag: String, wanted: Set<String>) {
-        if (!publicHost(url)) return
-        val etag = File(Geo.dir(ctx), "$kind-$tag.etag")
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.instanceFollowRedirects = false
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 60_000
-        if (etag.exists() && wanted.all { file(ctx, kind, tag, it).exists() }) conn.setRequestProperty("If-None-Match", etag.readText())
+    private inline fun temp(tmp: File, block: (File) -> Unit) {
         try {
-            val lists = withDeadline(conn, 5 * 60_000L) { d ->
-                if (conn.responseCode != 200) return
-                d.wrap(conn.inputStream).buffered(64 * 1024).use { if (kind == "geosite") sites(it, wanted) else ips(it, wanted) }
+            block(tmp)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    private fun save(ctx: Context, from: InputStream, to: File, onBytes: (Long) -> Unit) = to.outputStream().use { out ->
+        val buf = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val n = from.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MAX) error(ctx.getString(R.string.plugins_too_large))
+            out.write(buf, 0, n)
+            onBytes(total)
+        }
+    }
+
+    private fun fetch(ctx: Context, url: String, etag: File, tmp: File, have: Boolean, minutes: Int, redirects: Boolean, onPercent: (Int) -> Unit, use: (File) -> Unit) = temp(tmp) {
+        val conn = openHttp(URL(url), 15_000, 60_000)
+        conn.instanceFollowRedirects = redirects
+        if (have && etag.length() > 0) conn.setRequestProperty("If-None-Match", etag.readText())
+        try {
+            val new = withDeadline(conn, minutes * 60_000L) { d ->
+                when (val code = conn.responseCode) {
+                    304 -> false
+
+                    200 -> {
+                        val size = conn.contentLengthLong
+                        var last = -1
+                        d.wrap(conn.inputStream).use { input ->
+                            save(ctx, input, tmp) { n ->
+                                val percent = if (size > 0) (n * 100 / size).toInt() else -1
+                                if (percent != last) onPercent(percent)
+                                last = percent
+                            }
+                        }
+                        true
+                    }
+
+                    else -> throw java.io.IOException("HTTP $code")
+                }
             }
-            for ((name, lines) in lists) {
-                val f = file(ctx, kind, tag, name)
-                val tmp = File(f.path + ".tmp")
-                tmp.writeText(lines.joinToString("\n", postfix = "\n"))
-                tmp.renameTo(f)
-            }
-            conn.getHeaderField("ETag")?.let { etag.writeText(it) }
+            if (new) use(tmp)
+            etag.writeText(if (new) conn.getHeaderField("ETag").orEmpty() else etag.readText())
         } finally {
             conn.disconnect()
         }
-    }
-
-    private fun entries(input: InputStream, each: (Proto) -> Unit) {
-        while (true) {
-            val key = try {
-                varint(input)
-            } catch (_: EOFException) {
-                return
-            }
-            val len = when (key and 7) {
-                0L -> {
-                    varint(input)
-                    continue
-                }
-
-                2L -> varint(input)
-
-                5L -> 4L
-
-                1L -> 8L
-
-                else -> error("bad .dat")
-            }
-            if (len !in 0..MAX_ENTRY) error("bad .dat")
-            val buf = ByteArray(len.toInt())
-            var got = 0
-            while (got < buf.size) {
-                val n = input.read(buf, got, buf.size - got)
-                if (n < 0) throw EOFException()
-                got += n
-            }
-            if (key == (1L shl 3 or 2)) each(Proto(buf))
-        }
-    }
-
-    private fun varint(input: InputStream): Long {
-        var r = 0L
-        var shift = 0
-        while (true) {
-            val b = input.read()
-            if (b < 0) throw EOFException()
-            r = r or ((b and 0x7f).toLong() shl shift)
-            if (b and 0x80 == 0) return r
-            shift += 7
-            if (shift > 63) error("bad varint")
-        }
-    }
-
-    private class Proto(val b: ByteArray, var p: Int = 0, val end: Int = b.size) {
-        fun fields(): Sequence<Pair<Int, Any>> = sequence {
-            while (p < end) {
-                val key = varint()
-                when ((key and 7).toInt()) {
-                    0 -> yield((key ushr 3).toInt() to varint())
-
-                    2 -> {
-                        val n = varint().toInt()
-                        yield((key ushr 3).toInt() to b.copyOfRange(p, p + n))
-                        p += n
-                    }
-
-                    1 -> p += 8
-
-                    5 -> p += 4
-
-                    else -> error("bad .dat")
-                }
-            }
-        }
-
-        private fun varint(): Long {
-            var r = 0L
-            var shift = 0
-            while (true) {
-                val x = b[p++].toInt() and 0xff
-                r = r or ((x and 0x7f).toLong() shl shift)
-                if (x and 0x80 == 0) return r
-                shift += 7
-            }
-        }
-    }
-
-    private fun spec(ref: String): Triple<String, String?, Boolean> {
-        val base = ref.substringBefore('@')
-        val attr = ref.substringAfter('@', "").takeIf { it.isNotEmpty() }
-        return Triple(base, attr?.removePrefix("!"), attr?.startsWith("!") == true)
-    }
-
-    internal fun sites(input: InputStream, wanted: Set<String>): Map<String, List<String>> {
-        val byBase = wanted.groupBy { spec(it).first }
-        val out = HashMap<String, List<String>>()
-        entries(input) { e ->
-            var code: String? = null
-            val domains = ArrayList<Triple<Long, String, Set<String>>>()
-            for ((f, v) in e.fields()) {
-                if (f == 1 && v is ByteArray) {
-                    code = String(v).lowercase()
-                    if (code !in byBase) return@entries
-                } else if (f == 2 && v is ByteArray) {
-                    var type = 0L
-                    var value = ""
-                    val attrs = HashSet<String>()
-                    for ((g, w) in Proto(v).fields()) {
-                        when {
-                            g == 1 && w is Long -> type = w
-                            g == 2 && w is ByteArray -> value = String(w)
-                            g == 3 && w is ByteArray -> Proto(w).fields().firstOrNull { it.first == 1 }?.let { attrs.add(String(it.second as ByteArray).lowercase()) }
-                        }
-                    }
-                    domains.add(Triple(type, value, attrs))
-                }
-            }
-            for (ref in byBase[code ?: return@entries].orEmpty()) {
-                val (_, attr, not) = spec(ref)
-                out[ref] = domains.filter { attr == null || (attr in it.third) != not }.mapNotNull { (type, value) ->
-                    when (type) {
-                        0L -> "keyword:$value"
-                        1L -> "regexp:$value"
-                        2L -> "domain:$value"
-                        3L -> "full:$value"
-                        else -> null
-                    }
-                }
-            }
-        }
-        return out
-    }
-
-    internal fun ips(input: InputStream, wanted: Set<String>): Map<String, List<String>> {
-        val out = HashMap<String, List<String>>()
-        entries(input) { e ->
-            var code: String? = null
-            val cidrs = ArrayList<String>()
-            var inverse = false
-            for ((f, v) in e.fields()) {
-                if (f == 1 && v is ByteArray) {
-                    code = String(v).lowercase()
-                    if (code !in wanted) return@entries
-                } else if (f == 2 && v is ByteArray) {
-                    var ip: ByteArray? = null
-                    var prefix = -1L
-                    for ((g, w) in Proto(v).fields()) {
-                        if (g == 1 && w is ByteArray) ip = w
-                        if (g == 2 && w is Long) prefix = w
-                    }
-                    val a = ip?.takeIf { it.size == 4 || it.size == 16 } ?: continue
-                    val addr = java.net.InetAddress.getByAddress(a).hostAddress ?: continue
-                    cidrs.add(if (prefix >= 0) "$addr/$prefix" else addr)
-                } else if (f == 3 && v is Long) {
-                    inverse = v != 0L
-                }
-            }
-            if (!inverse) code?.let { out[it] = cidrs }
-        }
-        return out
     }
 }

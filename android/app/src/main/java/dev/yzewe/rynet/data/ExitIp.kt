@@ -1,8 +1,6 @@
 package dev.yzewe.rynet.data
 
-import java.net.HttpURLConnection
 import java.net.URL
-import org.json.JSONObject
 
 data class ExitIp(val ip: String, val country: String) {
     val flag: String
@@ -14,9 +12,7 @@ data class ExitIp(val ip: String, val country: String) {
         private const val MAX_BODY = 16 * 1024
 
         fun lookup(url: String = ""): ExitIp? = runCatching {
-            val c = URL(url.trim().ifEmpty { DEFAULT_URL }).openConnection() as HttpURLConnection
-            c.connectTimeout = 6000
-            c.readTimeout = 6000
+            val c = openHttp(URL(url.trim().ifEmpty { DEFAULT_URL }), 6000)
             c.useCaches = false
             c.setRequestProperty("Connection", "close")
             c.setRequestProperty("Accept", "application/json, text/plain")
@@ -42,7 +38,7 @@ data class ExitIp(val ip: String, val country: String) {
             val t = body.trim()
             if (t.isEmpty()) return null
             if (t.startsWith("{")) {
-                val o = runCatching { JSONObject(t) }.getOrNull() ?: return null
+                val o = jsonOrNull(t) ?: return null
                 if (!o.optBoolean("success", true)) return null
                 val ip = listOf("ip", "query", "origin", "ip_addr").firstNotNullOfOrNull { k ->
                     o.optString(k).trim().takeIf { it.isNotEmpty() && isIp(it) }

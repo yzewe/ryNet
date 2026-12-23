@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.Backup
 import dev.yzewe.rynet.data.Settings
+import dev.yzewe.rynet.data.appVersion
+import dev.yzewe.rynet.data.readLimited
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +43,7 @@ private const val MAX_FILE = 32 shl 20
 fun BackupSection(onImported: (Settings) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
+    val version = remember { ctx.appVersion().orEmpty() }
     var note by remember { mutableStateOf<String?>(null) }
     var exportChoice by remember { mutableStateOf<Map<Backup.Part, String?>?>(null) }
     var exportParts by remember { mutableStateOf(emptySet<Backup.Part>()) }
@@ -66,18 +67,7 @@ fun BackupSection(onImported: (Settings) -> Unit) {
         scope.launch {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = ctx.contentResolver.openInputStream(uri)!!.use { s ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = s.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            require(out.size() <= MAX_FILE) { ctx.getString(R.string.settings_backup_file_too_large) }
-                        }
-                        out.toByteArray()
-                    }
-                    Backup.read(bytes)
+                    Backup.read(ctx.contentResolver.openInputStream(uri)!!.readLimited(MAX_FILE) ?: error(ctx.getString(R.string.settings_backup_file_too_large)))
                 }
             }
             r.onSuccess {
@@ -90,17 +80,15 @@ fun BackupSection(onImported: (Settings) -> Unit) {
     Header(stringResource(R.string.settings_backup))
     Group(
         listOf(
-            Item(Glyph.Upload, MaterialShapes.Cookie9Sided, stringResource(R.string.settings_backup_export), stringResource(R.string.settings_backup_export_summary), action = true) {
+            Item(Glyph.Upload, stringResource(R.string.settings_backup_export), stringResource(R.string.settings_backup_export_summary), action = true) {
                 scope.launch { exportChoice = withContext(Dispatchers.IO) { Backup.available(ctx) } }
             },
-            Item(Glyph.Download, MaterialShapes.Cookie6Sided, stringResource(R.string.settings_backup_import), stringResource(R.string.settings_backup_import_summary), action = true) {
+            Item(Glyph.Download, stringResource(R.string.settings_backup_import), stringResource(R.string.settings_backup_import_summary), action = true) {
                 open.launch(arrayOf("*/*"))
             }
         )
     )
-    note?.let {
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, top = 12.dp))
-    }
+    NoteText(note)
 
     exportChoice?.let { choice ->
         PartsSheet(stringResource(R.string.settings_backup_export), choice, stringResource(R.string.settings_save), onConfirm = { parts ->
@@ -146,7 +134,7 @@ private fun PartsSheet(
         },
         dismissRequestId = close,
         footer = {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+            Row(Modifier.sheetFooter()) {
                 PillButton(action, {
                     val picked = chosen
                     then = { onConfirm(picked) }

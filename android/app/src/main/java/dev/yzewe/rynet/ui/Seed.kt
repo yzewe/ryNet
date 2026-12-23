@@ -42,25 +42,21 @@ object Seed {
         val t = Palette(h + 60.0, 24.0)
         val n = Palette(h, 6.0)
         val nv = Palette(h, 8.0)
-        val brand = when (contrast) {
-            2 -> if (dark) DarkHighContrast else LightHighContrast
-            1 -> if (dark) DarkMediumContrast else LightMediumContrast
-            else -> if (dark) Dark else Light
-        }
+        val brand = staticScheme(dark, contrast)
         fun T.of(pal: Palette) = pal.tone(tones[k])
         val surface = n.tone(if (dark) 6.0 else 98.0)
         val onSurface = ON_SURFACE.of(n)
-        val args = Roles(
+        return (if (dark) darkColorScheme() else lightColorScheme()).copy(
             primary = PRIMARY.of(p), onPrimary = ON_ACCENT.of(p), primaryContainer = CONTAINER.of(p), onPrimaryContainer = ON_CONTAINER.of(p),
             inversePrimary = INVERSE_PRIMARY.of(p),
             secondary = PRIMARY.of(s), onSecondary = ON_ACCENT.of(s), secondaryContainer = CONTAINER.of(s), onSecondaryContainer = ON_CONTAINER.of(s),
             tertiary = PRIMARY.of(t), onTertiary = ON_ACCENT.of(t), tertiaryContainer = CONTAINER.of(t), onTertiaryContainer = ON_CONTAINER.of(t),
-            surface = surface, onSurface = onSurface,
+            background = surface, onBackground = onSurface, surface = surface, onSurface = onSurface,
             surfaceVariant = nv.tone(if (dark) 30.0 else 90.0), onSurfaceVariant = ON_SURFACE_VARIANT.of(nv),
             surfaceTint = p.tone(if (dark) 80.0 else 40.0),
             inverseSurface = n.tone(if (dark) 90.0 else 20.0), inverseOnSurface = INVERSE_ON_SURFACE.of(n),
             error = brand.error, onError = brand.onError, errorContainer = brand.errorContainer, onErrorContainer = brand.onErrorContainer,
-            outline = OUTLINE.of(nv), outlineVariant = OUTLINE_VARIANT.of(nv),
+            outline = OUTLINE.of(nv), outlineVariant = OUTLINE_VARIANT.of(nv), scrim = Color.Black,
             surfaceBright = SURFACE_BRIGHT.of(n), surfaceDim = SURFACE_DIM.of(n),
             surfaceContainerLowest = LOWEST.of(n), surfaceContainerLow = LOW.of(n), surfaceContainer = MID.of(n),
             surfaceContainerHigh = HIGH.of(n), surfaceContainerHighest = HIGHEST.of(n),
@@ -68,7 +64,6 @@ object Seed {
             secondaryFixed = FIXED.of(s), secondaryFixedDim = FIXED_DIM.of(s), onSecondaryFixed = ON_FIXED.of(s), onSecondaryFixedVariant = ON_FIXED_VARIANT.of(s),
             tertiaryFixed = FIXED.of(t), tertiaryFixedDim = FIXED_DIM.of(t), onTertiaryFixed = ON_FIXED.of(t), onTertiaryFixedVariant = ON_FIXED_VARIANT.of(t)
         )
-        return args.build(dark)
     }
 
     private class T(vararg val tones: Double)
@@ -95,90 +90,9 @@ object Seed {
     private val ON_FIXED = T(10.0, 100.0, 100.0, 10.0, 5.2, 0.0)
     private val ON_FIXED_VARIANT = T(30.0, 100.0, 100.0, 30.0, 22.6, 5.2)
 
-    private class Palette(hue: Double, private val chroma: Double) {
-        private val hue = ((hue % 360.0) + 360.0) % 360.0
+    private class Palette(private val hue: Double, private val chroma: Double) {
         private val cache = HashMap<Double, Color>()
         fun tone(t: Double): Color = cache.getOrPut(t) { Color(Hct.toArgb(hue, chroma, t)) }
-    }
-
-    private class Roles(
-        val primary: Color,
-        val onPrimary: Color,
-        val primaryContainer: Color,
-        val onPrimaryContainer: Color,
-        val inversePrimary: Color,
-        val secondary: Color,
-        val onSecondary: Color,
-        val secondaryContainer: Color,
-        val onSecondaryContainer: Color,
-        val tertiary: Color,
-        val onTertiary: Color,
-        val tertiaryContainer: Color,
-        val onTertiaryContainer: Color,
-        val surface: Color,
-        val onSurface: Color,
-        val surfaceVariant: Color,
-        val onSurfaceVariant: Color,
-        val surfaceTint: Color,
-        val inverseSurface: Color,
-        val inverseOnSurface: Color,
-        val error: Color,
-        val onError: Color,
-        val errorContainer: Color,
-        val onErrorContainer: Color,
-        val outline: Color,
-        val outlineVariant: Color,
-        val surfaceBright: Color,
-        val surfaceDim: Color,
-        val surfaceContainerLowest: Color,
-        val surfaceContainerLow: Color,
-        val surfaceContainer: Color,
-        val surfaceContainerHigh: Color,
-        val surfaceContainerHighest: Color,
-        val primaryFixed: Color,
-        val primaryFixedDim: Color,
-        val onPrimaryFixed: Color,
-        val onPrimaryFixedVariant: Color,
-        val secondaryFixed: Color,
-        val secondaryFixedDim: Color,
-        val onSecondaryFixed: Color,
-        val onSecondaryFixedVariant: Color,
-        val tertiaryFixed: Color,
-        val tertiaryFixedDim: Color,
-        val onTertiaryFixed: Color,
-        val onTertiaryFixedVariant: Color
-    ) {
-        fun build(dark: Boolean): ColorScheme = if (dark) {
-            darkColorScheme(
-                primary = primary, onPrimary = onPrimary, primaryContainer = primaryContainer, onPrimaryContainer = onPrimaryContainer,
-                inversePrimary = inversePrimary, secondary = secondary, onSecondary = onSecondary, secondaryContainer = secondaryContainer,
-                onSecondaryContainer = onSecondaryContainer, tertiary = tertiary, onTertiary = onTertiary, tertiaryContainer = tertiaryContainer,
-                onTertiaryContainer = onTertiaryContainer, background = surface, onBackground = onSurface, surface = surface, onSurface = onSurface,
-                surfaceVariant = surfaceVariant, onSurfaceVariant = onSurfaceVariant, surfaceTint = surfaceTint, inverseSurface = inverseSurface,
-                inverseOnSurface = inverseOnSurface, error = error, onError = onError, errorContainer = errorContainer, onErrorContainer = onErrorContainer,
-                outline = outline, outlineVariant = outlineVariant, scrim = Color.Black, surfaceBright = surfaceBright, surfaceContainer = surfaceContainer,
-                surfaceContainerHigh = surfaceContainerHigh, surfaceContainerHighest = surfaceContainerHighest, surfaceContainerLow = surfaceContainerLow,
-                surfaceContainerLowest = surfaceContainerLowest, surfaceDim = surfaceDim,
-                primaryFixed = primaryFixed, primaryFixedDim = primaryFixedDim, onPrimaryFixed = onPrimaryFixed, onPrimaryFixedVariant = onPrimaryFixedVariant,
-                secondaryFixed = secondaryFixed, secondaryFixedDim = secondaryFixedDim, onSecondaryFixed = onSecondaryFixed, onSecondaryFixedVariant = onSecondaryFixedVariant,
-                tertiaryFixed = tertiaryFixed, tertiaryFixedDim = tertiaryFixedDim, onTertiaryFixed = onTertiaryFixed, onTertiaryFixedVariant = onTertiaryFixedVariant
-            )
-        } else {
-            lightColorScheme(
-                primary = primary, onPrimary = onPrimary, primaryContainer = primaryContainer, onPrimaryContainer = onPrimaryContainer,
-                inversePrimary = inversePrimary, secondary = secondary, onSecondary = onSecondary, secondaryContainer = secondaryContainer,
-                onSecondaryContainer = onSecondaryContainer, tertiary = tertiary, onTertiary = onTertiary, tertiaryContainer = tertiaryContainer,
-                onTertiaryContainer = onTertiaryContainer, background = surface, onBackground = onSurface, surface = surface, onSurface = onSurface,
-                surfaceVariant = surfaceVariant, onSurfaceVariant = onSurfaceVariant, surfaceTint = surfaceTint, inverseSurface = inverseSurface,
-                inverseOnSurface = inverseOnSurface, error = error, onError = onError, errorContainer = errorContainer, onErrorContainer = onErrorContainer,
-                outline = outline, outlineVariant = outlineVariant, scrim = Color.Black, surfaceBright = surfaceBright, surfaceContainer = surfaceContainer,
-                surfaceContainerHigh = surfaceContainerHigh, surfaceContainerHighest = surfaceContainerHighest, surfaceContainerLow = surfaceContainerLow,
-                surfaceContainerLowest = surfaceContainerLowest, surfaceDim = surfaceDim,
-                primaryFixed = primaryFixed, primaryFixedDim = primaryFixedDim, onPrimaryFixed = onPrimaryFixed, onPrimaryFixedVariant = onPrimaryFixedVariant,
-                secondaryFixed = secondaryFixed, secondaryFixedDim = secondaryFixedDim, onSecondaryFixed = onSecondaryFixed, onSecondaryFixedVariant = onSecondaryFixedVariant,
-                tertiaryFixed = tertiaryFixed, tertiaryFixedDim = tertiaryFixedDim, onTertiaryFixed = onTertiaryFixed, onTertiaryFixedVariant = onTertiaryFixedVariant
-            )
-        }
     }
 }
 

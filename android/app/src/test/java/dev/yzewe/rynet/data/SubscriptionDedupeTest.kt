@@ -9,8 +9,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SubscriptionDedupeTest {
-    private fun p(remarks: String, name: String, flag: String, link: String, members: List<Profile> = emptyList()) =
-        Profile(remarks, name, flag, Group.Main, "REALITY", true, emptyList(), link = link, members = members)
+    private fun p(remarks: String, name: String, flag: String, link: String, members: List<Profile> = emptyList()) = Profile(remarks, name, flag, Group.Main, "REALITY", true, emptyList(), link = link, members = members)
 
     @Test
     fun ignoresNamesAndPrefersFlaggedServer() {

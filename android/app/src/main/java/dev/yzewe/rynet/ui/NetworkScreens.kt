@@ -1,10 +1,5 @@
 package dev.yzewe.rynet.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,18 +12,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,7 +51,6 @@ internal fun NetworkGroup(settings: Settings, onChange: (Settings) -> Unit) {
         items = listOf(
             Item(
                 Glyph.Bolt,
-                MaterialShapes.Cookie4Sided,
                 "FakeDNS",
                 stringResource(R.string.settings_net_fake_dns_summary),
                 settings.fakeDns
@@ -73,14 +62,12 @@ internal fun NetworkGroup(settings: Settings, onChange: (Settings) -> Unit) {
         listOf(
             Item(
                 Glyph.Link,
-                MaterialShapes.Cookie9Sided,
                 stringResource(R.string.settings_net_chain),
                 stringResource(R.string.settings_net_chain_summary),
                 settings.chain
             ) { onChange(settings.copy(chain = !settings.chain)) },
             Item(
                 Glyph.Cut,
-                MaterialShapes.Cookie12Sided,
                 stringResource(R.string.settings_net_fragment),
                 stringResource(R.string.settings_net_fragment_summary),
                 settings.fragment
@@ -94,7 +81,6 @@ internal fun NetworkGroup(settings: Settings, onChange: (Settings) -> Unit) {
             items = listOf(
                 Item(
                     Glyph.Lock,
-                    MaterialShapes.Cookie7Sided,
                     stringResource(R.string.settings_net_kill_switch),
                     stringResource(R.string.settings_net_kill_switch_summary),
                     settings.killSwitch
@@ -184,19 +170,27 @@ private fun RangeField(value: String, label: String, valid: Boolean, modifier: M
         textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
         shape = RoundedCornerShape(Segments.Outer),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        colors = fieldColors(MaterialTheme.colorScheme.card),
+        colors = fieldColors(MaterialTheme.colorScheme.card, error = Color.Transparent),
         modifier = modifier.remoteField(RoundedCornerShape(Segments.Outer))
     )
 }
 
 @Composable
-private fun fieldColors(container: Color = MaterialTheme.colorScheme.inner) = TextFieldDefaults.colors(
-    focusedIndicatorColor = Color.Transparent,
-    unfocusedIndicatorColor = Color.Transparent,
-    errorIndicatorColor = Color.Transparent,
-    focusedContainerColor = container,
-    unfocusedContainerColor = container
-)
+private fun CustomField(shown: Boolean, value: String, example: String, valid: Boolean, keyboard: KeyboardType = KeyboardType.Uri, lines: IntRange = 1..4, onValue: (String) -> Unit) {
+    Fold(shown) {
+        GroupCard {
+            MonoField(
+                value, onValue, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), example,
+                error = value.isNotBlank() && !valid,
+                keyboard = keyboard,
+                lines = lines,
+                colors = fieldColors(MaterialTheme.colorScheme.inner, error = Color.Transparent)
+            )
+        }
+    }
+}
+
+private fun dnsValid(text: String, address: Regex) = text.isNotBlank() && Settings.dnsList(text).all(address::matches)
 
 private const val MTU_CUSTOM = -1
 private val MTUS = listOf(0, 1500, 1400, 1280, MTU_CUSTOM)
@@ -211,7 +205,7 @@ private fun DnsCard(value: String, onChange: (String) -> Unit) {
     val preset = DNS_PRESETS.firstOrNull { it.second == value.trim() }?.first
     var custom by rememberSaveable { mutableStateOf(value.isNotBlank() && preset == null) }
     var text by rememberSaveable { mutableStateOf(if (preset == null) value else "") }
-    val valid = text.isNotBlank() && text.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }.all { DNS_ADDRESS.matches(it) }
+    val valid = dnsValid(text, DNS_ADDRESS)
     val save by rememberUpdatedState(onChange)
     LaunchedEffect(text) {
         if (!custom || !valid || text.trim() == value.trim()) return@LaunchedEffect
@@ -245,22 +239,7 @@ private fun DnsCard(value: String, onChange: (String) -> Unit) {
                 else -> onChange(DNS_PRESETS.first { it.first == d }.second)
             }
         }
-        Fold(custom) {
-            GroupCard {
-                TextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text("https://dns.example/dns-query") },
-                    isError = text.isNotBlank() && !valid,
-                    maxLines = 4,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                    shape = MaterialTheme.shapes.large,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    colors = fieldColors(),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).remoteField(MaterialTheme.shapes.large)
-                )
-            }
-        }
+        CustomField(custom, text, "https://dns.example/dns-query", valid) { text = it }
     }
 }
 
@@ -268,7 +247,7 @@ private fun DnsCard(value: String, onChange: (String) -> Unit) {
 @Composable
 private fun ServerDnsCard(mode: ServerDns, custom: String, onChange: (ServerDns, String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(custom) }
-    val valid = text.isNotBlank() && text.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }.all { SERVER_DNS_ADDRESS.matches(it) }
+    val valid = dnsValid(text, SERVER_DNS_ADDRESS)
     val latest by rememberUpdatedState(custom)
     val save by rememberUpdatedState(onChange)
     LaunchedEffect(text) {
@@ -285,22 +264,7 @@ private fun ServerDnsCard(mode: ServerDns, custom: String, onChange: (ServerDns,
             mode,
             { res.getString(it.title) }
         ) { save(it, if (it == ServerDns.Custom && valid) text.trim() else custom) }
-        Fold(mode == ServerDns.Custom) {
-            GroupCard {
-                TextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text("https://dns.example/dns-query") },
-                    isError = text.isNotBlank() && !valid,
-                    maxLines = 4,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                    shape = MaterialTheme.shapes.large,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    colors = fieldColors(),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).remoteField(MaterialTheme.shapes.large)
-                )
-            }
-        }
+        CustomField(mode == ServerDns.Custom, text, "https://dns.example/dns-query", valid) { text = it }
     }
 }
 
@@ -348,22 +312,7 @@ private fun MtuCard(mtu: Int, onChange: (Int) -> Unit) {
             custom = m == MTU_CUSTOM
             if (m != MTU_CUSTOM) onChange(m)
         }
-        Fold(custom) {
-            GroupCard {
-                TextField(
-                    value = text,
-                    onValueChange = { v -> text = v.filter { it.isDigit() }.take(4) },
-                    placeholder = { Text("1420") },
-                    singleLine = true,
-                    isError = text.isNotEmpty() && !valid,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                    shape = MaterialTheme.shapes.large,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = fieldColors(),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).remoteField(MaterialTheme.shapes.large)
-                )
-            }
-        }
+        CustomField(custom, text, "1420", valid, KeyboardType.Number, 1..1) { v -> text = v.filter { it.isDigit() }.take(4) }
     }
 }
 

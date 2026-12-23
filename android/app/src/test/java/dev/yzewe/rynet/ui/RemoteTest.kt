@@ -24,12 +24,12 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
+import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.Group
 import dev.yzewe.rynet.data.Profile
 import dev.yzewe.rynet.data.ServerSort
 import dev.yzewe.rynet.data.ServerView
 import dev.yzewe.rynet.data.Settings
-import dev.yzewe.rynet.R
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule

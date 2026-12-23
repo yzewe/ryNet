@@ -221,6 +221,24 @@
     <string name="servers_services">Сервисы</string>
     <string name="servers_services_count">%1$d из %2$d</string>
     <string name="servers_services_open">Доступен</string>
-    <string name="servers_services_blocked">Недоступен в этом регионе</string>
+    <string name="servers_services_blocked">Недоступен</string>
     <string name="servers_services_unknown">Не удалось проверить</string>
+    <string name="services_add">Добавить сервис</string>
+    <string name="services_own">Свой сервис</string>
+    <string name="services_add_own">Добавить</string>
+    <string name="services_added">Добавлен</string>
+    <string name="services_none">Сервисы не выбраны</string>
+    <string name="services_none_text">Приложение не будет проверять доступ к сайтам</string>
+    <string name="services_limit">Можно выбрать не больше %1$d</string>
+    <string name="services_delete">Удалить сервис?</string>
+    <string name="services_move">Изменить порядок</string>
+    <string name="services_up">Поднять выше</string>
+    <string name="services_down">Опустить ниже</string>
+    <string name="services_address">Адрес сайта</string>
+    <string name="services_deny">Текст отказа</string>
+    <string name="services_deny_hint">Если он есть на странице, сервис считается недоступным</string>
+    <string name="services_checking">Проверяем…</string>
+    <string name="services_opens">Открывается</string>
+    <string name="services_silent">Не отвечает</string>
+    <string name="services_via">Через «%1$s»</string>
 </resources>

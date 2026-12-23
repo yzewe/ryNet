@@ -1,11 +1,14 @@
 package dev.yzewe.rynet.data
 
 import android.content.Context
-import android.content.Intent
 import dev.yzewe.rynet.widget.ToggleWidget
 import org.json.JSONObject
 
-enum class Status { Off, Connecting, On, Error }
+enum class Status {
+    Off, Connecting, On, Error;
+
+    val active get() = this == Connecting || this == On
+}
 
 data class VpnState(
     val status: Status = Status.Off,
@@ -19,10 +22,10 @@ data class VpnState(
 ) {
     companion object {
         const val ACTION = "dev.yzewe.rynet.STATE"
+        private const val DROPPED = "dropped"
 
-        fun load(ctx: Context): VpnState = Store.read(ctx, Store.STATE)?.let {
+        fun load(ctx: Context): VpnState = Store.json(ctx, Store.STATE)?.let { o ->
             runCatching {
-                val o = JSONObject(it)
                 VpnState(
                     Status.valueOf(o.getString("status")),
                     o.optString("profile").ifEmpty { null },
@@ -40,8 +43,16 @@ data class VpnState(
             val o = JSONObject().put("status", s.status.name).put("profile", s.profile ?: "")
                 .put("since", s.since).put("error", s.error ?: "").put("blocked", s.blocked).put("failing", s.failing).put("waiting", s.waiting).put("ping", s.ping)
             Store.write(ctx, Store.STATE, o.toString())
-            ctx.sendBroadcast(Intent(ACTION).setPackage(ctx.packageName))
+            ctx.announce(ACTION)
             ToggleWidget.refresh(ctx)
         }
+
+        fun dropStale(ctx: Context) {
+            if (load(ctx).run { !status.active && !blocked }) return
+            Store.write(ctx, DROPPED, System.currentTimeMillis().toString())
+            publish(ctx, VpnState(Status.Off))
+        }
+
+        fun droppedAt(ctx: Context): Long = Store.read(ctx, DROPPED)?.toLongOrNull() ?: 0
     }
 }

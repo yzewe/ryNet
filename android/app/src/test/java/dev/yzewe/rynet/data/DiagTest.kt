@@ -126,6 +126,7 @@ class DiagTest {
         Thread.setDefaultUncaughtExceptionHandler { _, e -> chained = e }
         try {
             Settings.save(ctx, Settings.load(ctx).copy(debugLog = true))
+            Diag::class.java.getDeclaredField("crashHook").apply { isAccessible = true }.setBoolean(null, false)
             Diag.catchCrashes(ctx)
             val handler = Thread.getDefaultUncaughtExceptionHandler()!!
             val beforeService = IllegalStateException("before VPN")
@@ -144,6 +145,20 @@ class DiagTest {
         } finally {
             Diag.stop()
             Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+    }
+
+    @Test
+    fun journalThatCannotBeWrittenDoesNotThrow() {
+        Diag.clear(ctx)
+        val f = File(Diag.dir(ctx), "device.log")
+        f.delete()
+        f.mkdirs()
+        File(f, "x").writeText("x")
+        try {
+            Diag.append(ctx, "device", Long.MAX_VALUE, JSONObject().put("ev", "test"))
+        } finally {
+            f.deleteRecursively()
         }
     }
 }

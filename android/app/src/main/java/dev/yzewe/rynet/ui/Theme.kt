@@ -22,7 +22,6 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.cbrt
@@ -55,7 +54,7 @@ fun RynetTheme(dynamic: Boolean = true, dark: Boolean = isSystemInDarkTheme(), a
         val base = when {
             dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
             seed != 0 -> Seed.scheme(seed, dark, contrastLevel(contrast(ctx)))
-            else -> staticScheme(dark, contrast(ctx))
+            else -> staticScheme(dark, contrastLevel(contrast(ctx)))
         }
         if (amoled && dark) amoled(base) else base
     }
@@ -101,9 +100,9 @@ private fun ColorScheme.crossfaded(animate: Boolean): ColorScheme {
 
 private const val DURATION_COLORS = 450
 
-private fun staticScheme(dark: Boolean, contrast: Float): ColorScheme = when {
-    contrast >= 0.75f -> if (dark) DarkHighContrast else LightHighContrast
-    contrast >= 0.25f -> if (dark) DarkMediumContrast else LightMediumContrast
+internal fun staticScheme(dark: Boolean, contrast: Int): ColorScheme = when (contrast) {
+    2 -> if (dark) DarkHighContrast else LightHighContrast
+    1 -> if (dark) DarkMediumContrast else LightMediumContrast
     else -> if (dark) Dark else Light
 }
 

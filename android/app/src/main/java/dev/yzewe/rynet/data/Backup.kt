@@ -11,18 +11,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object Backup {
-    enum class Part(val key: String, @StringRes val title: Int, val settingsKeys: List<String>) {
+    enum class Part(override val key: String, @StringRes val title: Int, val settingsKeys: List<String>) : Keyed {
         Subs("subs", R.string.settings_backup_part_subs, emptyList()),
-        Routing("routing", R.string.settings_backup_part_routing, listOf("routingMode", "rules", "sets", "rest", "userRules", "fakeDns")),
+        Routing("routing", R.string.settings_backup_part_routing, listOf("routingMode", "routingFor", "rules", "sets", "rest", "userRules", "geoSources", "fakeDns")),
         Network("network", R.string.settings_backup_part_network, listOf("chain", "proxyMode", "proxyPort", "chainSub", "chainProfile", "fragment", "fragmentLength", "fragmentInterval", "mtu", "killSwitch", "background", "serverDns", "serverDnsCustom", "dnsServers", "perServerDns", "vpnAppsOnly")),
-        Ping("ping", R.string.settings_backup_part_ping, listOf("pingOnStart", "pingMode", "pingParallel", "pingTimeout", "pingUrl", "ipUrl", "healthCheck", "healthSec", "healthNotify", "autoSwitch", "healthIdle", "autoSelect", "autoFeature", "autoInterval", "reserveOnlyOnWhitelists")),
+        Ping("ping", R.string.settings_backup_part_ping, listOf("pingOnStart", "pingMode", "pingParallel", "pingTimeout", "pingUrl", "ipUrl", "services", "healthCheck", "healthSec", "healthNotify", "autoSwitch", "healthIdle", "autoSelect", "autoFeature", "autoInterval", "autoSkipSubs", "autoSkip", "autoWlSubs", "autoWl", "autoPins", "autoTransports", "autoWhitelist", "autoHome", "autoFree", "autoMargin", "autoSpeed", "autoSaveData", "autoNotify", "reserveOnlyOnWhitelists")),
         SubSettings("subSettings", R.string.settings_backup_part_sub_settings, listOf("autoUpdate", "sendHwid", "subClient", "subHeaders", "hwid", "refreshNotices")),
-        App("app", R.string.settings_backup_part_app, listOf("theme", "wallpaperColors", "seedColor", "orbStyle", "sort", "view", "sectionRadius", "sectionDivider", "serverInfo", "exitFlags", "pins", "notifyDetails", "liveUpdate", "autostart", "wifiPause", "lockOff", "debugLog", "sendLogs"))
+        App("app", R.string.settings_backup_part_app, listOf("theme", "wallpaperColors", "seedColor", "orbStyle", "sort", "view", "grid", "homeBg", "sectionRadius", "sectionDivider", "serverInfo", "exitFlags", "pins", "notifyDetails", "liveUpdate", "liveChip", "autostart", "wifiPause", "lockOff", "debugLog", "sendLogs"))
         ;
 
-        companion object {
-            fun of(key: String) = entries.firstOrNull { it.key == key }
-        }
+        companion object : ByKey<Part>({ entries })
     }
 
     class Snapshot(val parts: Map<Part, JSONObject>, val app: String, val created: Long) {
@@ -52,7 +50,7 @@ object Backup {
     }.filter { (p, _) -> p != Part.Subs || Subs.list(ctx).isNotEmpty() }
 
     fun export(ctx: Context, parts: Set<Part>, app: String): ByteArray {
-        val settings = Settings.load(ctx).toJson()
+        val settings = Settings.load(ctx).let { s -> s.copy(geoSources = s.geoSources.filter { it.url.isNotEmpty() }) }.toJson()
         val out = JSONObject()
         for (p in parts) {
             out.put(p.key, if (p == Part.Subs) subsJson(ctx) else pick(settings, p.settingsKeys))
@@ -74,18 +72,8 @@ object Backup {
         val version = bytes[MAGIC.size]
         ensure(version <= VERSION) { R.string.settings_backup_newer }
         val json = runCatching {
-            GZIPInputStream(ByteArrayInputStream(bytes, MAGIC.size + 1, bytes.size - MAGIC.size - 1)).use { z ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = z.read(buf)
-                    if (n < 0) break
-                    out.write(buf, 0, n)
-                    ensure(out.size() <= MAX_UNPACKED) { R.string.settings_backup_too_large }
-                }
-                out.toString(Charsets.UTF_8.name())
-            }
-        }.getOrElse { throw Invalid(R.string.settings_backup_corrupted) }
+            GZIPInputStream(ByteArrayInputStream(bytes, MAGIC.size + 1, bytes.size - MAGIC.size - 1)).readLimited(MAX_UNPACKED)?.decodeToString() ?: throw Invalid(R.string.settings_backup_too_large)
+        }.getOrElse { throw it as? Invalid ?: Invalid(R.string.settings_backup_corrupted) }
         val o = runCatching { JSONObject(json) }.getOrElse { throw Invalid(R.string.settings_backup_corrupted) }
         val parts = o.optJSONObject("parts") ?: JSONObject()
         val map = parts.keys().asSequence().mapNotNull { k -> Part.of(k)?.let { p -> parts.optJSONObject(k)?.let { p to it } } }.toMap()
@@ -104,7 +92,8 @@ object Backup {
                 for (k in p.settingsKeys) if (src.has(k)) merged.put(k, src.get(k))
             }
         }
-        return old to Settings.fromJson(merged)
+        val new = Settings.fromJson(merged)
+        return old to new.copy(geoSources = (new.geoSources + old.geoSources.filter { it.url.isEmpty() }).distinctBy { it.id })
     }
 
     private fun pick(o: JSONObject, keys: List<String>) = JSONObject().apply {
@@ -119,14 +108,13 @@ object Backup {
             list.put(JSONObject().put("id", s.id).put("info", info).put("body", body))
         }
         val o = JSONObject().put("list", list)
-        Subs.selection(ctx)?.let { o.put("selection", JSONObject().put("sub", it.sub).put("profile", it.profile)) }
+        Subs.selection(ctx)?.let { o.put("selection", it.into(JSONObject())) }
         return o
     }
 
     private fun importSubs(ctx: Context, o: JSONObject) {
         val list = o.optJSONArray("list") ?: return
-        for (i in 0 until list.length()) {
-            val s = list.optJSONObject(i) ?: continue
+        for (s in list.objects()) {
             val id = s.optString("id").takeIf { SAFE_ID.matches(it) } ?: java.util.UUID.randomUUID().toString()
             val info = s.optJSONObject("info") ?: continue
             val sub = runCatching { Sub(id, Subscription.fromJson(info)) }.getOrNull() ?: continue
@@ -143,7 +131,7 @@ object Backup {
             runCatching {
                 val all = Subs.list(app)
                 all.forEach { s -> s.info.routing?.let { GeoDat.update(app, it) } }
-                Geo.update(app, all.joinToString("\n") { Subs.body(app, it.id).orEmpty() + "\n" + it.info.routing?.let { r -> GeoDat.localize(app, r) }.orEmpty() } + "\n" + Settings.load(app).effectiveRules())
+                Geo.update(app, all.asSequence().flatMap { Subs.geoTexts(app, it) })
                 all.filterNot(Local::isLocal).forEach { runCatching { SubIcon.fetch(app, it.id, it.info) } }
             }
         }.start()

@@ -2,104 +2,54 @@
 
 package dev.yzewe.rynet.ui
 
-import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -109,24 +59,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -136,36 +76,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
-import androidx.graphics.shapes.CornerRounding
-import androidx.graphics.shapes.RoundedPolygon
-import dev.yzewe.rynet.core.Native
-import dev.yzewe.rynet.data.Hwid
-import dev.yzewe.rynet.data.PingMode
-import dev.yzewe.rynet.data.RoutingMode
-import dev.yzewe.rynet.data.ServerInfo
-import dev.yzewe.rynet.data.ServerSort
-import dev.yzewe.rynet.data.ServerView
-import dev.yzewe.rynet.data.Settings
-import dev.yzewe.rynet.data.SubClient
-import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal class Item(
     val icon: ImageVector,
-    val shape: RoundedPolygon,
     val title: String,
     val summary: String?,
     val checked: Boolean? = null,
@@ -223,6 +139,11 @@ internal fun Reveal(visible: Boolean, content: @Composable () -> Unit) {
     ) {
         Column { content() }
     }
+}
+
+@Composable
+internal fun NoteText(text: String?) {
+    text?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 12.dp, top = 12.dp)) }
 }
 
 @Composable
@@ -298,6 +219,7 @@ internal fun SettingsRow(
     onLongClick: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
     below: (@Composable () -> Unit)? = null,
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.card,
     trailing: @Composable () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
@@ -308,7 +230,7 @@ internal fun SettingsRow(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.card)
+            .background(color)
             .remoteFocus(src, shape, inward = true)
             .then(
                 when {
@@ -340,7 +262,6 @@ internal fun SettingsRow(
         }
     }
 }
-
 
 @Composable
 internal fun <T> DropdownRow(
@@ -480,7 +401,7 @@ internal fun <T> PickMenu(
     val c = MaterialTheme.colorScheme
     val view = LocalView.current
     androidx.compose.material3.DropdownMenuPopup(expanded = open, onDismissRequest = onDismiss) {
-        androidx.compose.material3.DropdownMenuGroup(shapes = androidx.compose.material3.MenuDefaults.groupShape(0, 1), containerColor = MaterialTheme.colorScheme.card) {
+        MenuGroup(0, 1) {
             options.forEachIndexed { i, o ->
                 val on = selected(o)
                 val shape = androidx.compose.material3.MenuDefaults.itemShape(i, options.size).shape
@@ -552,63 +473,6 @@ internal fun <T> ChoiceBlock(
             }
         }
         extra(selected)
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun <T> IconToggleRow(
-    icon: ImageVector,
-    title: String,
-    options: List<T>,
-    selected: T,
-    label: (T) -> String,
-    optionIcon: (T) -> ImageVector,
-    onSelect: (T) -> Unit
-) {
-    val view = LocalView.current
-    val src = remember { MutableInteractionSource() }
-    var shown by remember { mutableStateOf(selected) }
-    LaunchedEffect(selected) {
-        if (selected == shown) return@LaunchedEffect
-        shown = selected
-        val press = PressInteraction.Press(Offset.Zero)
-        src.emit(press)
-        src.emit(PressInteraction.Release(press))
-    }
-    SettingsRow(
-        shape = RoundedCornerShape(Segments.Inner),
-        onClick = null,
-        leading = { RowIcon(icon, src) },
-        title = title,
-        summary = label(selected),
-        interactionSource = src
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-            options.forEachIndexed { i, o ->
-                val on = o == selected
-                val press = remember { MutableInteractionSource() }
-                ToggleButton(
-                    checked = on,
-                    onCheckedChange = {
-                        if (!on) {
-                            view.haptic(Haptic.Segment)
-                            onSelect(o)
-                        }
-                    },
-                    shapes = when (i) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    },
-                    interactionSource = press,
-                    contentPadding = PaddingValues(horizontal = 14.dp),
-                    modifier = Modifier.semantics { contentDescription = label(o) }
-                ) {
-                    Icon(optionIcon(o), contentDescription = null, modifier = Modifier.size(20.dp).iconMotion(press, IconMotion.Pop).popOnChange(on))
-                }
-            }
-        }
     }
 }
 

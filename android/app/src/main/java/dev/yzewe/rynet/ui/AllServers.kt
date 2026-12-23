@@ -23,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.yzewe.rynet.R
@@ -110,15 +109,7 @@ fun AllServersContent(
                 ) { onSelect(e) }
             }
             if (q.isNotEmpty() && shown.isEmpty()) {
-                item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        stringResource(R.string.servers_nothing_found),
-                        color = c.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
-                    )
-                }
+                item(key = "none", span = { GridItemSpan(maxLineSpan) }) { NothingFound() }
             }
         }
     }
@@ -132,7 +123,7 @@ private fun AutoTile(active: Boolean, pick: AllEntry?, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(if (active) c.secondaryContainer else c.card, Springs.effects(), label = "autoTile")
     val fg = if (active) c.onSecondaryContainer else c.onSurface
     androidx.compose.foundation.layout.Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).pressSquish(src, 0.97f)
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).pressSquish(src, 0.97f).remoteFocus(src, MaterialTheme.shapes.largeIncreased)
             .clip(MaterialTheme.shapes.largeIncreased).background(bg)
             .clickable(src, PressGlow) {
                 view.haptic(Haptic.Tap)

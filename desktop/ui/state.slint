@@ -1,0 +1,123 @@
+import { Opt, Row, Cell, Strip, Line, Solid } from "types.slint";
+
+export global S {
+    in property <string> nav: "home";
+    in property <string> notice;
+    in property <bool> intro;
+    in property <bool> intro-back;
+    in property <bool> intro-busy;
+    in property <bool> intro-hwid;
+
+    in property <int> status;
+    in property <string> title;
+    in property <string> place;
+    in property <string> clock;
+    in property <string> why;
+    in property <string> details;
+    in property <bool> blocked;
+    in property <bool> down;
+    in property <string> exit-ip;
+    in property <image> exit-flag;
+    in property <bool> exit-known;
+    in property <int> mode;
+    in property <string> got;
+    in property <string> sent;
+    in property <string> alert;
+    in property <Cell> card;
+    in property <bool> card-used;
+    in property <bool> chain;
+    in property <Cell> chain-cell;
+
+    in property <string> list-title;
+    in property <bool> picking;
+    in property <bool> busy;
+    in property <bool> all;
+    in property <int> sort;
+    in property <[Opt]> subs;
+    in property <int> tab;
+    in property <[Strip]> strips;
+    in property <bool> wide-cells;
+    in property <bool> empty;
+    in property <bool> pinging;
+    in property <float> ping-done;
+    in property <int> stamp;
+    in-out property <string> query;
+
+    in property <[Opt]> sections;
+    in property <string> section;
+    in property <string> page-title;
+    in property <[Row]> page;
+    in property <[Row]> menu;
+    in property <[Row]> routes;
+    in property <[Opt]> tabs;
+    in property <int> tabs-at;
+    in property <bool> pane-open;
+    in property <bool> pane-back;
+    in property <bool> pane-long;
+    in property <int> pane-key;
+    in property <string> pane-title;
+    in property <string> pane-hint;
+    in property <string> pane-query;
+    in property <[Opt]> pane-tools;
+    in property <[Row]> pane;
+    in property <[Row]> bar;
+
+    in property <[Line]> log;
+    in property <[Opt]> log-levels;
+    in property <bool> log-paused;
+    in property <bool> log-verbose;
+    in property <bool> log-empty;
+    in property <string> log-count;
+    in-out property <bool> log-follow: true;
+
+    in property <bool> dialog;
+    in property <int> dialog-key;
+    in property <string> dialog-title;
+    in property <string> dialog-sub;
+    in property <string> dialog-icon;
+    in property <length> dialog-width: 460px;
+    in property <bool> dialog-tall;
+    in property <bool> dialog-busy;
+    in property <[Row]> dialog-rows;
+    in property <[Opt]> dialog-buttons;
+
+    callback act(string, string);
+    callback ask(string, length, length);
+}
+
+export global Art {
+    pure callback wave(float, float) -> string;
+    pure callback letters(string) -> [string];
+    pure callback solid(string) -> Solid;
+    pure callback service(string) -> string;
+    pure callback dots(length, length, length, length, length, length, length, float, color, color, bool, float, float) -> image;
+}
+
+export global Drag {
+    in-out property <string> id;
+    in-out property <string> kind;
+    in-out property <int> nth;
+    in-out property <int> from;
+    in-out property <int> to;
+    in-out property <int> of;
+    in-out property <length> grab;
+    in-out property <length> mouse;
+    in-out property <bool> landing;
+}
+
+export global Pop {
+    in-out property <bool> open;
+    in-out property <string> target;
+    in-out property <[Opt]> items;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> w: 180px;
+    public function show(target: string, items: [Opt], x: length, y: length, w: length) {
+        Pop.target = target;
+        Pop.items = items;
+        Pop.x = x;
+        Pop.y = y;
+        Pop.w = w;
+        Pop.open = true;
+    }
+}

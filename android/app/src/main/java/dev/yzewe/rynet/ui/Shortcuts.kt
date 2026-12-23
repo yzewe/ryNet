@@ -20,47 +20,19 @@ object Shortcuts {
             runCatching {
                 fun home(extra: Intent.() -> Unit) = Intent(app, HomeActivity::class.java).setAction(Intent.ACTION_MAIN).apply(extra)
                 val list = listOf(
-                    item(
-                        app,
-                        "toggle",
-                        app.getString(R.string.settings_shortcut_toggle),
-                        app.getString(R.string.settings_shortcut_toggle_long),
-                        R.drawable.sc_power,
-                        Intent(app, ShortcutActivity::class.java).setAction(Control.TOGGLE)
-                    ),
-                    item(
-                        app,
-                        "servers",
-                        app.getString(R.string.settings_shortcut_servers),
-                        app.getString(R.string.settings_shortcut_servers_long),
-                        R.drawable.sc_servers,
-                        home { putExtra(HomeActivity.EXTRA_SERVERS, true) }
-                    ),
-                    item(
-                        app,
-                        "refresh",
-                        app.getString(R.string.settings_shortcut_refresh),
-                        app.getString(R.string.settings_shortcut_refresh_long),
-                        R.drawable.sc_refresh,
-                        home { putExtra(EXTRA, REFRESH) }
-                    ),
-                    item(
-                        app,
-                        "speed",
-                        app.getString(R.string.settings_shortcut_speed),
-                        app.getString(R.string.settings_shortcut_speed_long),
-                        R.drawable.sc_speed,
-                        home { putExtra(EXTRA, SPEED) }
-                    )
+                    item(app, "toggle", R.string.settings_shortcut_toggle, R.string.settings_shortcut_toggle_long, R.drawable.sc_power, Intent(app, ShortcutActivity::class.java).setAction(Control.TOGGLE)),
+                    item(app, "servers", R.string.settings_shortcut_servers, R.string.settings_shortcut_servers_long, R.drawable.sc_servers, home { putExtra(HomeActivity.EXTRA_SERVERS, true) }),
+                    item(app, "refresh", R.string.settings_shortcut_refresh, R.string.settings_shortcut_refresh_long, R.drawable.sc_refresh, home { putExtra(EXTRA, REFRESH) }),
+                    item(app, "speed", R.string.settings_shortcut_speed, R.string.settings_shortcut_speed_long, R.drawable.sc_speed, home { putExtra(EXTRA, SPEED) })
                 )
                 ShortcutManagerCompat.setDynamicShortcuts(app, list.take(ShortcutManagerCompat.getMaxShortcutCountPerActivity(app).coerceAtLeast(1)))
             }
         }, "rynet-shortcuts").start()
     }
 
-    private fun item(ctx: Context, id: String, short: String, long: String, icon: Int, intent: Intent) = ShortcutInfoCompat.Builder(ctx, id)
-        .setShortLabel(short)
-        .setLongLabel(long)
+    private fun item(ctx: Context, id: String, short: Int, long: Int, icon: Int, intent: Intent) = ShortcutInfoCompat.Builder(ctx, id)
+        .setShortLabel(ctx.getString(short))
+        .setLongLabel(ctx.getString(long))
         .setIcon(IconCompat.createWithResource(ctx, icon))
         .setIntent(intent)
         .build()

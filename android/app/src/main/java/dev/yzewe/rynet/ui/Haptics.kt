@@ -33,12 +33,3 @@ fun hapticOnClick(type: Haptic = Haptic.Tap, onClick: () -> Unit): () -> Unit {
         onClick()
     }
 }
-
-@Composable
-fun hapticOnCheckedChange(onCheckedChange: (Boolean) -> Unit): (Boolean) -> Unit {
-    val view = LocalView.current
-    return { on ->
-        view.haptic(if (on) Haptic.ToggleOn else Haptic.ToggleOff)
-        onCheckedChange(on)
-    }
-}

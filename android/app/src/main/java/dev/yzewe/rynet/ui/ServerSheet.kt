@@ -1,6 +1,5 @@
 package dev.yzewe.rynet.ui
 
-import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -12,13 +11,18 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import dev.yzewe.rynet.data.Service
 import dev.yzewe.rynet.data.ServiceCheck
+import dev.yzewe.rynet.data.ServiceCheck.Access
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,8 +52,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +80,8 @@ import dev.yzewe.rynet.data.Endpoints
 import dev.yzewe.rynet.data.Pings
 import dev.yzewe.rynet.data.Profile
 import dev.yzewe.rynet.data.SpeedTest
+import dev.yzewe.rynet.data.objects
+import dev.yzewe.rynet.data.text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -116,7 +120,7 @@ internal fun ServerDetails(
     var dns by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val speed = remember(p.name) { SpeedTest.history(ctx).firstOrNull { it.name == p.name } }
-    if (config) ConfigSheet(p, prefs?.body) { config = false }
+    if (config) ConfigSheet(p, prefs?.source) { config = false }
     val pinned = prefs != null && p.remarks in prefs.pinned
     val serverDns = prefs?.dns?.get(p.remarks).orEmpty()
     if (dns && prefs != null) ServerDnsDialog(p.name, serverDns, onConfirm = { prefs.onDns(p, it) }, onDismiss = { dns = false })
@@ -130,7 +134,7 @@ internal fun ServerDetails(
         bottomDivider = scroll.canScrollForward,
         dismissRequestId = close,
         footer = {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+            Row(Modifier.sheetFooter()) {
                 val connectNow: () -> Unit = {
                     connect = true
                     close++
@@ -222,11 +226,11 @@ internal fun ServerDetails(
                     }
                 }
             }
-            val body = prefs?.body
-            if (p.supported && body != null) ServicesBlock(p, body)
+            val source = prefs?.source
+            if (p.supported && source != null && prefs.services.isNotEmpty()) ServicesBlock(p, prefs.sub, prefs.services, source)
             val rows = listOfNotNull<@Composable (Shape) -> Unit>(
                 { shape -> NameRow(p.name, shape) },
-                prefs?.body?.let { { shape -> LinkRow(Glyph.Info, stringResource(R.string.servers_configuration), stringResource(R.string.servers_configuration_hint), shape) { config = true } } },
+                source?.let { { shape -> LinkRow(Glyph.Info, stringResource(R.string.servers_configuration), stringResource(R.string.servers_configuration_hint), shape) { config = true } } },
                 p.link?.let { link -> { shape -> ShareRow(p.name, link, shape) } }
             )
             if (rows.isNotEmpty()) {
@@ -241,68 +245,72 @@ internal fun ServerDetails(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ServicesBlock(p: Profile, body: () -> String?) {
+private fun ServicesBlock(p: Profile, sub: String?, services: List<Service>, source: () -> String?) {
     val c = MaterialTheme.colorScheme
     val ctx = LocalContext.current
-    var result by remember(p.remarks, p.link) { mutableStateOf(ServiceCheck.cached(p)) }
-    var running by remember(p.remarks, p.link) { mutableStateOf(false) }
-    var round by remember(p.remarks, p.link) { mutableIntStateOf(if (result == null) 1 else 0) }
-    LaunchedEffect(round) {
-        if (round == 0) return@LaunchedEffect
-        running = true
-        result = withContext(Dispatchers.IO) { body()?.let { ServiceCheck.run(ctx, it, p) } }
-        running = false
+    var found by remember(p.remarks, p.link) { mutableStateOf(ServiceCheck.cached(p)) }
+    var running by remember(p.remarks, p.link) { mutableStateOf(emptyList<Service>()) }
+    var round by remember(p.remarks, p.link) { mutableIntStateOf(0) }
+    LaunchedEffect(round, services) {
+        running = if (round > 0) services else services.filter { it.probe !in found }
+        if (running.isEmpty()) return@LaunchedEffect
+        found = withContext(Dispatchers.IO) { source()?.let { ServiceCheck.run(ctx, sub, it, p, running) } } ?: found
+        running = emptyList()
     }
+    val shown = remember(services, found) { ServiceCheck.shown(services, found) }
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).background(c.card).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(4.dp))
             Text(stringResource(R.string.servers_services), style = MaterialTheme.typography.titleMedium, color = c.onSurface)
-            val open = result?.count { it.value == ServiceCheck.Access.Open }
-            if (open != null && !running) {
+            if (running.isEmpty() && services.any { it.probe in shown }) {
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.servers_services_count, open, ServiceCheck.Service.entries.size), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                Text(stringResource(R.string.servers_services_count, services.count { shown[it.probe] == Access.Open }, services.size), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { round++ }, enabled = !running) { Text(stringResource(R.string.servers_check)) }
+            TextButton(onClick = { round++ }, enabled = running.isEmpty()) { Text(stringResource(R.string.servers_check)) }
         }
-        Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ServiceCheck.Service.entries.forEach { s ->
-                ServiceChip(s, if (running) null else result?.get(s), running, Modifier.weight(if (s == ServiceCheck.Service.ChatGpt) 1.1f else 1f))
+        ServiceGrid(services, Modifier.padding(end = 8.dp)) { s, cell ->
+            val busy = s in running
+            val access = if (busy) null else shown[s.probe]
+            ServiceChip(s, cell, dim = access == Access.Blocked) {
+                AnimatedContent(
+                    access,
+                    transitionSpec = { (scaleIn(spring(0.45f, 600f), 0.4f) + fadeIn()) togetherWith fadeOut() },
+                    contentAlignment = Alignment.Center,
+                    label = "badge"
+                ) { a ->
+                    when (a) {
+                        null -> if (busy) LoadingIndicator(Modifier.size(14.dp), color = c.primary)
+                        Access.Open -> ServiceBadge(Glyph.Check, c.primary, c.onPrimary, stringResource(R.string.servers_services_open))
+                        Access.Blocked -> ServiceBadge(Glyph.Close, c.errorContainer, c.onErrorContainer, stringResource(R.string.servers_services_blocked))
+                        Access.Silent, Access.Unknown -> ServiceBadge(null, c.outlineVariant, c.onSurfaceVariant, stringResource(R.string.servers_services_unknown))
+                    }
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ServiceChip(s: ServiceCheck.Service, access: ServiceCheck.Access?, running: Boolean, modifier: Modifier) {
-    val c = MaterialTheme.colorScheme
-    val dim by animateFloatAsState(if (access == ServiceCheck.Access.Blocked) 0.55f else 1f, label = "dim")
+internal fun ServiceChip(s: Service, modifier: Modifier, container: Color = MaterialTheme.colorScheme.surfaceContainerHighest, content: Color = MaterialTheme.colorScheme.onSurface, dim: Boolean = false, height: Dp = 44.dp, onClick: (() -> Unit)? = null, badge: @Composable () -> Unit) {
+    val alpha by animateFloatAsState(if (dim) 0.55f else 1f, label = "dim")
+    val fg = content.copy(alpha = alpha)
+    val bg by animateColorAsState(container, Springs.effects(), label = "chip")
+    val src = remember { MutableInteractionSource() }
     Row(
-        modifier.height(44.dp).clip(RoundedCornerShape(50)).background(c.surfaceContainerHighest).padding(start = 10.dp, end = 12.dp),
+        modifier.height(height).clip(RoundedCornerShape(50)).background(bg)
+            .then(if (onClick != null) Modifier.remoteFocus(src, RoundedCornerShape(50), inward = true).clickable(src, ripple(), onClick = onClick) else Modifier)
+            .padding(start = 10.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(width = 31.dp, height = 28.dp)) {
-            Icon(painterResource(s.icon), null, tint = c.onSurface.copy(alpha = dim), modifier = Modifier.size(20.dp).align(Alignment.CenterStart))
-            AnimatedContent(
-                if (running) null else access,
-                transitionSpec = { (scaleIn(spring(0.45f, 600f), 0.4f) + fadeIn()) togetherWith fadeOut() },
-                contentAlignment = Alignment.Center,
-                label = "badge",
-                modifier = Modifier.size(14.dp).align(Alignment.BottomEnd)
-            ) { a ->
-                when (a) {
-                    null -> if (running) LoadingIndicator(Modifier.size(14.dp), color = c.primary)
-                    ServiceCheck.Access.Open -> Badge(Glyph.Check, c.primary, c.onPrimary, stringResource(R.string.servers_services_open))
-                    ServiceCheck.Access.Blocked -> Badge(Glyph.Close, c.errorContainer, c.onErrorContainer, stringResource(R.string.servers_services_blocked))
-                    ServiceCheck.Access.Unknown -> Badge(null, c.outlineVariant, c.onSurfaceVariant, stringResource(R.string.servers_services_unknown))
-                }
-            }
+            Box(Modifier.align(Alignment.CenterStart)) { ServiceIcon(s, fg, 20.dp) }
+            Box(Modifier.size(14.dp).align(Alignment.BottomEnd)) { badge() }
         }
         Spacer(Modifier.width(6.dp))
         BasicText(
             s.title,
-            style = MaterialTheme.typography.labelLarge.copy(color = c.onSurface.copy(alpha = dim)),
+            style = MaterialTheme.typography.labelLarge.copy(color = fg),
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -313,9 +321,10 @@ private fun ServiceChip(s: ServiceCheck.Service, access: ServiceCheck.Access?, r
 }
 
 @Composable
-private fun Badge(icon: ImageVector?, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color, label: String) {
-    Box(Modifier.size(14.dp).clip(RoundedCornerShape(50)).background(bg).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(9.dp)) else BasicText("?", style = MaterialTheme.typography.labelSmall.copy(color = fg, fontSize = 9.sp))
+internal fun ServiceBadge(icon: ImageVector?, bg: Color, fg: Color, label: String?, size: Dp = 14.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(50)).background(bg).semantics { if (label != null) contentDescription = label }, contentAlignment = Alignment.Center) {
+        val side = size * 0.64f
+        if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(side)) else BasicText("?", style = MaterialTheme.typography.labelSmall.copy(color = fg, fontSize = side.value.sp))
     }
 }
 
@@ -332,7 +341,7 @@ private fun StatValue(v: String?) {
 }
 
 @Composable
-private fun Stat(icon: ImageVector, tint: androidx.compose.ui.graphics.Color, unit: String, shape: Shape, modifier: Modifier, ready: Boolean, value: @Composable () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+private fun Stat(icon: ImageVector, tint: Color, unit: String, shape: Shape, modifier: Modifier, ready: Boolean, value: @Composable () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     Column(modifier.clip(shape).background(MaterialTheme.colorScheme.card).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp).popOnChange(ready))
@@ -398,67 +407,46 @@ private fun RowIcon(icon: ImageVector, source: InteractionSource = remember { Mu
 
 @Composable
 private fun NameRow(name: String, shape: Shape) {
-    val c = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1400)
-            copied = false
-        }
-    }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape).background(c.card).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RowIcon(Glyph.Tag)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.servers_name_label), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
-            Text(name, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        }
-        CircleIconButton(if (copied) Glyph.Check else Glyph.Copy, stringResource(R.string.servers_copy_name), {
-            clipboard.setText(AnnotatedString(name))
-            copied = true
-        }, container = androidx.compose.ui.graphics.Color.Transparent, tint = if (copied) c.primary else c.onSurfaceVariant)
+    InfoRow(Glyph.Tag, stringResource(R.string.servers_name_label), name, shape, TextOverflow.MiddleEllipsis) {
+        CopyIcon(stringResource(R.string.servers_copy_name)) { clipboard.setText(AnnotatedString(name)) }
     }
 }
 
 @Composable
 private fun ShareRow(name: String, link: String, shape: Shape) {
-    val c = MaterialTheme.colorScheme
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var qr by remember { mutableStateOf(false) }
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1400)
-            copied = false
-        }
-    }
     if (qr) QrSheet(name, link) { qr = false }
+    val shown = link.substringBefore("://") + "://" + link.substringAfter("://").substringAfter('@').substringBefore('?').substringBefore('#').substringBefore('/')
+    InfoRow(Glyph.Link, stringResource(R.string.servers_link), shown, shape) {
+        PlainIcon(Glyph.Qr, stringResource(R.string.servers_qr_code)) { qr = true }
+        CopyIcon(stringResource(R.string.servers_copy_link)) { clipboard.setText(AnnotatedString(link)) }
+        PlainIcon(Glyph.Share, stringResource(R.string.servers_share)) { ctx.shareText(link, name) }
+    }
+}
+
+@Composable
+private fun InfoRow(icon: ImageVector, title: String, text: String, shape: Shape, overflow: TextOverflow = TextOverflow.Ellipsis, buttons: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape).background(c.card).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RowIcon(Glyph.Link)
+        RowIcon(icon)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.servers_link), style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
-            Text(link.substringBefore("://") + "://" + link.substringAfter("://").substringAfter('@').substringBefore('?').substringBefore('#').substringBefore('/'), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = c.onSurface)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, maxLines = 1, overflow = overflow)
         }
-        CircleIconButton(Glyph.Qr, stringResource(R.string.servers_qr_code), { qr = true }, container = androidx.compose.ui.graphics.Color.Transparent, tint = c.onSurfaceVariant)
-        CircleIconButton(if (copied) Glyph.Check else Glyph.Copy, stringResource(R.string.servers_copy_link), {
-            clipboard.setText(AnnotatedString(link))
-            copied = true
-        }, container = androidx.compose.ui.graphics.Color.Transparent, tint = if (copied) c.primary else c.onSurfaceVariant)
-        CircleIconButton(Glyph.Share, stringResource(R.string.servers_share), {
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
-            runCatching { ctx.startActivity(Intent.createChooser(send, name)) }
-        }, container = androidx.compose.ui.graphics.Color.Transparent, tint = c.onSurfaceVariant)
+        buttons()
     }
 }
+
+@Composable
+private fun PlainIcon(icon: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) =
+    CircleIconButton(icon, label, onClick, container = Color.Transparent, tint = tint)
 
 private class ConfigRow(val key: String, val value: String, val mono: Boolean, val secret: Boolean, val copy: Boolean)
 private class ConfigGroup(val title: String, val rows: List<ConfigRow>)
@@ -466,32 +454,23 @@ private class Config(val groups: List<ConfigGroup>, val json: String?, val error
 
 private fun parseConfig(s: String): Config {
     val o = JSONObject(s)
-    val groups = o.optJSONArray("groups")?.let { a ->
-        (0 until a.length()).map { i ->
-            val g = a.getJSONObject(i)
-            val rows = g.optJSONArray("rows")?.let { r ->
-                (0 until r.length()).map { j ->
-                    val x = r.getJSONObject(j)
-                    ConfigRow(x.optString("k"), x.optString("v"), x.optBoolean("mono"), x.optBoolean("secret"), x.optBoolean("copy") || x.optBoolean("secret"))
-                }
-            }.orEmpty()
-            ConfigGroup(g.optString("title"), rows)
-        }
-    }.orEmpty()
+    val groups = o.optJSONArray("groups").objects().map { g ->
+        ConfigGroup(g.optString("title"), g.optJSONArray("rows").objects().map { ConfigRow(it.optString("k"), it.optString("v"), it.optBoolean("mono"), it.optBoolean("secret"), it.optBoolean("copy") || it.optBoolean("secret")) })
+    }
     return Config(groups, o.optString("json").takeIf { !o.isNull("json") && it.isNotBlank() }, null)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConfigSheet(p: Profile, body: (() -> String?)?, onDismiss: () -> Unit) {
+private fun ConfigSheet(p: Profile, source: (() -> String?)?, onDismiss: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     val scroll = rememberScrollState()
     val noSub = stringResource(R.string.servers_no_subscription)
     val config by produceState<Config?>(null, p.remarks) {
         value = withContext(Dispatchers.IO) {
-            val text = body?.invoke() ?: return@withContext Config(emptyList(), null, noSub)
-            runCatching { parseConfig(Native.details(text, p.remarks)) }.getOrElse { Config(emptyList(), null, it.message ?: it.toString()) }
+            val file = source?.invoke() ?: return@withContext Config(emptyList(), null, noSub)
+            runCatching { parseConfig(Native.details(file, p.remarks)) }.getOrElse { Config(emptyList(), null, it.text()) }
         }
     }
     AppSheet(title = stringResource(R.string.servers_configuration), onDismiss = onDismiss, topDivider = scroll.canScrollBackward, fillMaxHeight = true) {
@@ -549,21 +528,15 @@ private fun ConfigLine(r: ConfigRow, shape: Shape, onCopy: () -> Unit) {
                 )
             }
             if (r.secret) {
-                CircleIconButton(
-                    if (shown) Glyph.EyeOff else Glyph.Eye,
-                    stringResource(R.string.servers_show),
-                    { shown = !shown },
-                    container = androidx.compose.ui.graphics.Color.Transparent,
-                    tint = c.onSurfaceVariant
-                )
+                PlainIcon(if (shown) Glyph.EyeOff else Glyph.Eye, stringResource(R.string.servers_show)) { shown = !shown }
             }
-            if (r.copy) CopyIcon(onCopy)
+            if (r.copy) CopyIcon(onCopy = onCopy)
         }
     }
 }
 
 @Composable
-private fun CopyIcon(onCopy: () -> Unit) {
+private fun CopyIcon(label: String = stringResource(R.string.servers_copy), onCopy: () -> Unit) {
     var done by remember { mutableStateOf(false) }
     LaunchedEffect(done) {
         if (done) {
@@ -571,10 +544,10 @@ private fun CopyIcon(onCopy: () -> Unit) {
             done = false
         }
     }
-    CircleIconButton(if (done) Glyph.Check else Glyph.Copy, stringResource(R.string.servers_copy), {
+    PlainIcon(if (done) Glyph.Check else Glyph.Copy, label, if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) {
         onCopy()
         done = true
-    }, container = androidx.compose.ui.graphics.Color.Transparent, tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -585,14 +558,8 @@ private fun JsonCard(json: String, onCopy: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Segments.Outer)).background(c.card).animateContentSize().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.servers_config_json), style = MaterialTheme.typography.titleSmall, color = c.onSurface, modifier = Modifier.weight(1f))
-            CopyIcon(onCopy)
-            CircleIconButton(
-                if (open) Glyph.ArrowUp else Glyph.ArrowDown,
-                if (open) stringResource(R.string.servers_collapse) else stringResource(R.string.servers_expand),
-                { open = !open },
-                container = androidx.compose.ui.graphics.Color.Transparent,
-                tint = c.onSurfaceVariant
-            )
+            CopyIcon(onCopy = onCopy)
+            PlainIcon(if (open) Glyph.ArrowUp else Glyph.ArrowDown, if (open) stringResource(R.string.servers_collapse) else stringResource(R.string.servers_expand)) { open = !open }
         }
         Text(
             if (open || lines.size <= 10) json else lines.take(10).joinToString("\n") + "\n…",

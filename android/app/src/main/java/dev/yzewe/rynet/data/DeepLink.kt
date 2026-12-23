@@ -31,7 +31,7 @@ object DeepLink {
         return when {
             Local.isServers(value) -> Target.Servers(value)
 
-            value.startsWith("http://", true) || value.startsWith("https://", true) ->
+            isHttp(value) ->
                 Target.Subscription(body, name ?: fragment?.let(Uri::decode))
 
             else -> null

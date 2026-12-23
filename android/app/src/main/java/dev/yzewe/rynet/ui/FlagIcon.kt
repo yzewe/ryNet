@@ -44,11 +44,7 @@ fun FlagIcon(
                 painterResource(id),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = if (outline) {
-                    Modifier.fillMaxSize().clip(shape).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                } else {
-                    Modifier.fillMaxSize().clip(shape)
-                }
+                modifier = Modifier.fillMaxSize().clip(shape).then(if (outline) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape) else Modifier)
             )
         } else {
             BoxWithConstraints(Modifier.fillMaxSize().clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {

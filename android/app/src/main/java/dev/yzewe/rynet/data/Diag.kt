@@ -52,17 +52,21 @@ object Diag {
         if (recorder != null) write(ctx, line(name, kv))
     }
 
-    private fun line(name: String, kv: Array<out Pair<String, Any?>>): JSONObject {
+    internal fun line(name: String, kv: Array<out Pair<String, Any?>>): JSONObject {
         val o = JSONObject().put("t", Instant.now().toString()).put("ev", name)
         for ((k, v) in kv) o.put(k, v ?: JSONObject.NULL)
         return o
     }
 
     @Synchronized
-    private fun write(ctx: Context, o: JSONObject) {
-        val f = File(dir(ctx), "device.log")
-        if (f.length() > ROTATE_AT) f.renameTo(File(dir(ctx), "device.1.log"))
-        f.appendText(o.toString() + "\n")
+    private fun write(ctx: Context, o: JSONObject) = append(ctx, "device", ROTATE_AT, o)
+
+    internal fun append(ctx: Context, name: String, rotateAt: Long, o: JSONObject) {
+        runCatching {
+            val f = File(dir(ctx), "$name.log")
+            if (f.length() > rotateAt) f.renameTo(File(dir(ctx), "$name.1.log"))
+            f.appendText(o.toString() + "\n")
+        }
     }
 
     fun size(ctx: Context): Long = dir(ctx).listFiles()?.sumOf { it.length() } ?: 0
@@ -203,8 +207,7 @@ object Diag {
     }
 
     private fun stream(ctx: Context, sub: String, remarks: String): JSONObject? = runCatching {
-        val arr = org.json.JSONArray(Subs.body(ctx, sub) ?: return null)
-        val p = (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { it.optString("remarks") == remarks } ?: return null
+        val p = JSONObject(Subs.rawProfile(ctx, sub, remarks) ?: return null)
         val obs = p.optJSONArray("outbounds") ?: return null
         val ob = (0 until obs.length()).map { obs.getJSONObject(it) }.firstOrNull { it.optString("protocol") !in setOf("freedom", "blackhole", "dns") } ?: return null
         val ss = ob.optJSONObject("streamSettings") ?: JSONObject()
@@ -223,12 +226,12 @@ object Diag {
     }.getOrNull()
 
     private fun info(ctx: Context): JSONObject {
-        val s = Settings.load(ctx)
         val sel = Subs.selection(ctx)
+        val s = Settings.load(ctx).on(sel)
         val profile = sel?.let { Subs.profiles(ctx, it.sub).byRemarks(it.profile) }
         return JSONObject()
-            .put("app", runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull())
-            .put("build", runCatching { androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(ctx.packageName, 0)) }.getOrNull())
+            .put("app", ctx.appVersion())
+            .put("build", ctx.appBuild())
             .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             .put("android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             .put("routing", s.routing.key)
@@ -280,10 +283,6 @@ private class Recorder(private val ctx: Context) {
         }
     }
 
-    private fun syncQuiet() {
-        runCatching { dev.yzewe.rynet.core.Native.setQuiet(quiet()) }
-    }
-
     private fun resched() {
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, every())
@@ -294,23 +293,16 @@ private class Recorder(private val ctx: Context) {
             when (i.action) {
                 Intent.ACTION_SCREEN_ON -> {
                     Diag.event(ctx, "screen", "on" to true)
-                    syncQuiet()
                     resched()
                 }
 
-                Intent.ACTION_SCREEN_OFF -> {
-                    Diag.event(ctx, "screen", "on" to false)
-                    syncQuiet()
-                }
+                Intent.ACTION_SCREEN_OFF -> Diag.event(ctx, "screen", "on" to false)
 
                 Intent.ACTION_POWER_CONNECTED -> Diag.event(ctx, "power", "plugged" to true)
 
                 Intent.ACTION_POWER_DISCONNECTED -> Diag.event(ctx, "power", "plugged" to false)
 
-                PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
-                    Diag.event(ctx, "doze", "on" to pm.isDeviceIdleMode)
-                    syncQuiet()
-                }
+                PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> Diag.event(ctx, "doze", "on" to pm.isDeviceIdleMode)
 
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> Diag.event(ctx, "saver", "on" to pm.isPowerSaveMode)
             }
@@ -338,7 +330,6 @@ private class Recorder(private val ctx: Context) {
             addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         ContextCompat.registerReceiver(ctx, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        syncQuiet()
         health()
         sample()
         handler.postDelayed(tick, every())
@@ -415,7 +406,6 @@ private class Recorder(private val ctx: Context) {
     fun stop() {
         handler.removeCallbacks(tick)
         runCatching { ctx.unregisterReceiver(receiver) }
-        runCatching { dev.yzewe.rynet.core.Native.setQuiet(false) }
         health()
         Diag.event(ctx, "recorder", "state" to "stop")
     }

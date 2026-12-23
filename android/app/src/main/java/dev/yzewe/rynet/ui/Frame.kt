@@ -1,5 +1,7 @@
 package dev.yzewe.rynet.ui
 
+import androidx.compose.material3.LocalRippleThemeConfiguration
+import androidx.compose.material3.RippleDefaults
 import androidx.compose.ui.graphics.toArgb
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -91,7 +93,8 @@ fun ComponentActivity.AppFrame(settings: Settings, content: @Composable () -> Un
             LocalOrbStyle provides (OrbStyle.of(settings.orbStyle) ?: OrbStyle.Wave),
             LocalSectionStyle provides SectionStyle.animated(settings),
             LocalContentColor provides MaterialTheme.colorScheme.onSurface,
-            LocalRippleConfiguration provides if (tv) TV_RIPPLE else RippleConfiguration()
+            LocalRippleConfiguration provides if (tv) TV_RIPPLE else RippleConfiguration(),
+            LocalRippleThemeConfiguration provides if (tv) RippleDefaults.InsetFocusRingThemeConfiguration else RippleDefaults.ThemeConfiguration
         ) {
             val page = MaterialTheme.colorScheme.page
             SideEffect { window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(page.toArgb())) }

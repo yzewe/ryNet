@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.Endpoints
+import dev.yzewe.rynet.data.Settings
 import dev.yzewe.rynet.data.hostOf
 
 @Composable
@@ -80,7 +81,7 @@ fun ServerDnsDialog(name: String, current: String, onConfirm: (String) -> Unit, 
     var custom by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(current.isNotBlank() && presets.none { it.second == current }) }
     var choice by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(current) }
     var text by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(if (custom) current else "") }
-    val valid = text.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }.let { it.isNotEmpty() && it.all { a -> DNS_ADDRESS.matches(a) } }
+    val valid = Settings.dnsList(text).let { it.isNotEmpty() && it.all(DNS_ADDRESS::matches) }
     val options = listOf("" to stringResource(R.string.servers_dns_as_in_settings)) + presets.map { it.second to it.first }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -175,7 +176,7 @@ fun SendLogsDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-fun dev.yzewe.rynet.data.Settings.sendingLogs(on: Boolean) = copy(sendLogs = on, debugLog = on)
+fun Settings.sendingLogs(on: Boolean) = copy(sendLogs = on, debugLog = on)
 
 @Composable
 fun AddServersDialog(text: String, switches: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
@@ -217,7 +218,7 @@ fun AddLinkDialog(link: dev.yzewe.rynet.data.DeepLink.Target.Subscription, title
         icon = { Icon(Glyph.Link, contentDescription = null) },
         title = { Text(if (exists) stringResource(R.string.servers_sub_already_added) else stringResource(R.string.servers_add_sub_q)) },
         text = { Text(listOfNotNull(title ?: link.name, host).distinct().joinToString(" · ")) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(if (exists) stringResource(R.string.servers_update) else stringResource(R.string.servers_add)) } },
+        confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.remoteFirst()) { Text(if (exists) stringResource(R.string.servers_update) else stringResource(R.string.servers_add)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.servers_cancel)) } }
     )
 }

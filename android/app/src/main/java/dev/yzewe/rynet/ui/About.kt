@@ -1,8 +1,5 @@
 package dev.yzewe.rynet.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -27,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,17 +42,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.Endpoints
+import dev.yzewe.rynet.data.appBuild
+import dev.yzewe.rynet.data.appVersion
 
 private const val SITE = "https://rynet.app"
 private const val CHANNEL = "https://t.me/rynetapp"
 private const val SOURCE = "https://github.com/yzewe/ryNet"
-
-private fun versionLine(ctx: Context): String {
-    val info = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
-    @Suppress("DEPRECATION")
-    val code = info?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong() } ?: 0L
-    return "${info?.versionName.orEmpty()} ($code)"
-}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -76,22 +67,21 @@ fun AboutScreen(onBack: () -> Unit) {
         kotlinx.coroutines.delay(120)
         rise.animateTo(1f, motion.slowSpatialSpec())
     }
-    val version = remember { versionLine(ctx) }
+    val version = remember { "${ctx.appVersion().orEmpty()} (${ctx.appBuild() ?: 0L})" }
     val open: (String) -> Unit = { link -> runCatching { uri.openUri(link) } }
     val copy: () -> Unit = {
-        val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clip?.setPrimaryClip(ClipData.newPlainText("ryNet", "ryNet $version · Android ${Build.VERSION.RELEASE}"))
+        ctx.copyText("ryNet $version · Android ${Build.VERSION.RELEASE}")
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, R.string.plugins_copied, Toast.LENGTH_SHORT).show()
         view.haptic(Haptic.Confirm)
     }
-    Box(Modifier.fillMaxSize().background(c.page).dotTouches(field)) {
+    Box(Modifier.fillMaxSize().background(pageColor()).dotTouches(field)) {
         DotField(field, Modifier.fillMaxSize())
         androidx.compose.foundation.layout.Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                CircleBack(onBack)
+                CircleBack(onBack, Modifier.remoteFirst())
             }
             Text(
                 stringResource(R.string.about_title),
@@ -137,14 +127,12 @@ fun AboutScreen(onBack: () -> Unit) {
             Box(Modifier.widthIn(max = 640.dp).padding(horizontal = 16.dp)) {
                 Group(
                     listOf(
-                        Item(Glyph.Globe, MaterialShapes.Cookie9Sided, stringResource(R.string.about_site), "rynet.app") { open(SITE) },
-                        Item(Glyph.Megaphone, MaterialShapes.Cookie9Sided, stringResource(R.string.about_channel), "@ryNetApp") { open(CHANNEL) },
-                        Item(Glyph.Code, MaterialShapes.Cookie9Sided, stringResource(R.string.about_source), "GitHub") { open(SOURCE) },
+                        Item(Glyph.Globe, stringResource(R.string.about_site), "rynet.app") { open(SITE) },
+                        Item(Glyph.Megaphone, stringResource(R.string.about_channel), "@ryNetApp") { open(CHANNEL) },
+                        Item(Glyph.Code, stringResource(R.string.about_source), "GitHub") { open(SOURCE) },
+                        Item(Glyph.Shield, stringResource(R.string.about_privacy), null) { open(Endpoints.PRIVACY) }
                     )
                 )
-            }
-            Box(Modifier.widthIn(max = 640.dp).padding(horizontal = 16.dp)) {
-                Group(listOf(Item(Glyph.Shield, MaterialShapes.Cookie9Sided, stringResource(R.string.about_privacy), null) { open(Endpoints.PRIVACY) }))
             }
             Spacer(Modifier.navigationBarsPadding())
         }

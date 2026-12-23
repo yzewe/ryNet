@@ -1,7 +1,6 @@
 package dev.yzewe.rynet.data
 
 import android.content.Context
-import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 
@@ -15,7 +14,7 @@ object Reports {
 
     @Synchronized
     fun state(ctx: Context): State {
-        val o = Store.read(ctx, FILE)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val o = Store.json(ctx, FILE)
         val install = o?.optString("install")?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
             ?: java.util.UUID.randomUUID().toString().replace("-", "")
         return State(install, o?.optLong("worked") ?: 0, o?.optLong("sentAt") ?: 0, o?.optString("id")?.ifEmpty { null })
@@ -45,11 +44,9 @@ object Reports {
                 return done(ctx, null)
             }
             val s = state(ctx)
-            val c = URL(URL).openConnection() as HttpURLConnection
+            val c = openHttp(URL(URL), 20_000, 60_000)
             try {
                 c.requestMethod = "POST"
-                c.connectTimeout = 20_000
-                c.readTimeout = 60_000
                 c.doOutput = true
                 c.setFixedLengthStreamingMode(zip.length())
                 c.setRequestProperty("Content-Type", "application/zip")

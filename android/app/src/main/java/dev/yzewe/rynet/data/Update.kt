@@ -80,7 +80,7 @@ object Update {
     }
 
     fun parseNews(body: String, release: Release): News? {
-        val android = (runCatching { JSONObject(body) }.getOrNull() ?: return null).optJSONObject("android") ?: return null
+        val android = jsonOrNull(body)?.optJSONObject("android") ?: return null
         val version = android.opt("version") as? String ?: return null
         val code = android.opt("versionCode") as? Number ?: return null
         if (code.toDouble() != release.build.toDouble() || version.trim().removePrefix("v") != release.version) return null
@@ -115,18 +115,14 @@ object Update {
         return c > 0 || (c == 0 && installedBuild > 0 && remoteBuild > installedBuild)
     }
 
-    private fun installed(ctx: Context): String = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
-
-    private fun installedBuild(ctx: Context): Long = runCatching { androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(ctx.packageName, 0)) }.getOrDefault(0L)
+    private fun Release.ifNewer(ctx: Context): Release? = takeIf { isNewer(version, build, ctx.appVersion().orEmpty(), ctx.appBuild() ?: 0L) }?.withNews(ctx)
 
     private fun trackOf(ctx: Context): String = track(ctx.packageManager.hasSystemFeature("android.software.leanback"), android.os.Build.VERSION.SDK_INT, android.os.Build.SUPPORTED_ABIS)
 
     private fun open(ctx: Context, url: String, redirects: Boolean = true): HttpURLConnection {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 20_000
+        val conn = openHttp(URL(url), 15_000, 20_000)
         conn.instanceFollowRedirects = redirects
-        conn.setRequestProperty("User-Agent", "ryNet/${installed(ctx)} (Android ${android.os.Build.VERSION.RELEASE})")
+        conn.setRequestProperty("User-Agent", "ryNet/${ctx.appVersion().orEmpty()} (Android ${android.os.Build.VERSION.RELEASE})")
         return conn
     }
 
@@ -137,17 +133,7 @@ object Update {
         return try {
             withDeadline(conn, CHECK_MS) { d ->
                 if (conn.responseCode != 200) return@withDeadline null
-                d.wrap(conn.inputStream).use { input ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        if (out.size() > MAX_API) return@withDeadline null
-                    }
-                    out.toString("UTF-8")
-                }
+                d.wrap(conn.inputStream).readLimited(MAX_API)?.decodeToString()
             }
         } catch (_: Exception) {
             null
@@ -164,7 +150,7 @@ object Update {
     fun check(ctx: Context): Release? {
         val track = trackOf(ctx)
         val api = fetch(ctx, API)?.let { parseDownloads(it, track) }
-        if (api != null) return api.takeIf { isNewer(it.version, it.build, installed(ctx), installedBuild(ctx)) }?.withNews(ctx)
+        if (api != null) return api.ifNewer(ctx)
         val url = "$BASE${if (track.isEmpty()) "" else "$track/"}latest.apk"
         val conn = open(ctx, url, redirects = false)
         conn.requestMethod = "HEAD"
@@ -175,7 +161,7 @@ object Update {
             }
             val release = location?.let { parseLocation(it, url) }
                 ?: error(ctx.getString(R.string.settings_update_no_version))
-            return release.takeIf { isNewer(it.version, it.build, installed(ctx), installedBuild(ctx)) }?.withNews(ctx)
+            return release.ifNewer(ctx)
         } finally {
             conn.disconnect()
         }
@@ -215,19 +201,14 @@ object Update {
         } finally {
             conn.disconnect()
         }
-        if (release.bytes > 0 && file.length() != release.bytes) {
-            file.delete()
-            error(ctx.getString(R.string.settings_update_downloaded_size))
+        val broken = when {
+            release.bytes > 0 && file.length() != release.bytes -> R.string.settings_update_downloaded_size
+            !isApk(file) -> R.string.settings_update_not_apk
+            release.sha256 != null && sha.digest().hex() != release.sha256 -> R.string.settings_update_checksum
+            else -> return file
         }
-        if (!isApk(file)) {
-            file.delete()
-            error(ctx.getString(R.string.settings_update_not_apk))
-        }
-        if (release.sha256 != null && sha.digest().joinToString("") { "%02x".format(it) } != release.sha256) {
-            file.delete()
-            error(ctx.getString(R.string.settings_update_checksum))
-        }
-        return file
+        file.delete()
+        error(ctx.getString(broken))
     }
 
     fun isApk(file: File): Boolean = file.length() > 1024 && file.inputStream().use { it.read() == 'P'.code && it.read() == 'K'.code }
@@ -237,7 +218,7 @@ object Update {
     fun permissionIntent(ctx: Context): Intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     fun install(ctx: Context, file: File) {
-        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+        val uri = ctx.fileUri(file)
         ctx.startActivity(
             Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")

@@ -27,20 +27,20 @@ object ModeRules {
 
     fun smart(): List<ModeEntry> = runCatching { fromXray(json()) }.getOrNull() ?: emptyList()
 
-    fun privateNets(): List<String> = runCatching { JSONObject(json()).getJSONArray("private").let { a -> (0 until a.length()).map { a.getString(it) } } }
+    fun privateNets(): List<String> = runCatching { JSONObject(json()).getJSONArray("private").strings() }
         .getOrDefault(emptyList())
 
+    private fun tagAction(r: JSONObject): RuleAction = when (r.optString("outboundTag")) {
+        "direct" -> RuleAction.Direct
+        "block" -> RuleAction.Block
+        else -> RuleAction.Proxy
+    }
+
     fun fromXray(json: String): List<ModeEntry> {
-        val rules = JSONObject(json).optJSONArray("rules") ?: JSONArray()
         val out = mutableListOf<ModeEntry>()
-        for (i in 0 until rules.length()) {
-            val r = rules.optJSONObject(i) ?: continue
-            val action = when (r.optString("outboundTag")) {
-                "direct" -> RuleAction.Direct
-                "block" -> RuleAction.Block
-                else -> RuleAction.Proxy
-            }
-            fun list(key: String): List<String> = r.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+        for (r in JSONObject(json).optJSONArray("rules").objects()) {
+            val action = tagAction(r)
+            fun list(key: String): List<String> = r.optJSONArray(key).strings()
             list("protocol").forEach { out += ModeEntry(ModeEntry.Kind.Protocol, it, action) }
             list("ip").forEach { out += ip(it, action) }
             list("domain").forEach { out += domain(it, action) }
@@ -74,34 +74,29 @@ object ModeRules {
     fun fromConfig(body: String?, remarks: String?): Pair<List<ModeEntry>, RuleAction?>? {
         val text = body?.trim()?.takeIf { it.startsWith("[") || it.startsWith("{") } ?: return null
         val configs = runCatching {
-            if (text.startsWith("[")) JSONArray(text).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } else listOf(JSONObject(text))
+            if (text.startsWith("[")) JSONArray(text).objects() else listOf(JSONObject(text))
         }.getOrNull() ?: return null
         fun rulesOf(c: JSONObject) = c.optJSONObject("routing")?.optJSONArray("rules")?.takeIf { it.length() > 0 }
         val config = (if (remarks == null) configs.firstOrNull() else configs.firstOrNull { it.optString("remarks") == remarks }) ?: return null
         val rules = rulesOf(config) ?: return null
         val kinds = HashMap<String, String>()
-        config.optJSONArray("outbounds")?.let { o -> for (i in 0 until o.length()) o.optJSONObject(i)?.let { kinds[it.optString("tag")] = it.optString("protocol") } }
+        config.optJSONArray("outbounds").objects().forEach { kinds[it.optString("tag")] = it.optString("protocol") }
         fun action(r: JSONObject): RuleAction = when (kinds[r.optString("outboundTag")]) {
             "freedom" -> RuleAction.Direct
 
             "blackhole" -> RuleAction.Block
 
-            null -> when (r.optString("outboundTag")) {
-                "direct" -> RuleAction.Direct
-                "block" -> RuleAction.Block
-                else -> RuleAction.Proxy
-            }
+            null -> tagAction(r)
 
             else -> RuleAction.Proxy
         }
         val out = mutableListOf<ModeEntry>()
         var rest: RuleAction? = null
-        for (i in 0 until rules.length()) {
-            val r = rules.optJSONObject(i) ?: continue
+        for (r in rules.objects()) {
             if (r.has("inboundTag") && !r.has("domain") && !r.has("ip")) continue
             val act = action(r)
             fun list(key: String): List<String> = when (val v = r.opt(key)) {
-                is JSONArray -> (0 until v.length()).map { v.optString(it) }
+                is JSONArray -> v.strings()
                 is String -> v.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 else -> emptyList()
             }
@@ -121,7 +116,7 @@ object ModeRules {
     internal const val FALLBACK = """{"rules":[
 {"protocol":["bittorrent"],"outboundTag":"direct"},
 {"ip":["geoip:private"],"outboundTag":"direct"},
-{"domain":["geosite:category-ru","domain:ru","domain:su","domain:xn--p1ai","domain:yandex.net","domain:yandex.com","domain:vk.com","domain:userapi.com","domain:mycdn.me","domain:ok.ru","domain:mail.ru"],"outboundTag":"direct"},
+{"domain":["geosite:category-ru","domain:ru","domain:su","domain:xn--p1ai","domain:yandex.net","domain:yandex.com","domain:vk.com","domain:userapi.com","domain:mycdn.me","domain:ok.ru","domain:mail.ru","keyword:mtalk.google.com"],"outboundTag":"direct"},
 {"ip":["geoip:ru"],"outboundTag":"direct"},
 {"network":"tcp,udp","outboundTag":"proxy"}],
 "private":["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","127.0.0.0/8","224.0.0.0/4","fc00::/7","fe80::/10","ff00::/8"],"dns":"77.88.8.8:53"}"""

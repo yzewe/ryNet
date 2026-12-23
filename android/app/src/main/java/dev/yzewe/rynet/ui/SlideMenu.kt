@@ -34,7 +34,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -42,7 +41,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -53,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -93,26 +92,6 @@ class SlideItem(
 }
 
 internal class SlideMenu(val items: List<SlideItem>, val anchor: Rect, val onPick: (SlideItem) -> Unit, val corner: Dp = 28.dp, val ring: Boolean = true)
-
-@Stable
-class MenuLayer {
-    var state by mutableStateOf<SlideMenuState?>(null)
-}
-
-val LocalMenuLayer = staticCompositionLocalOf<MenuLayer?> { null }
-
-@Composable
-fun BoxScope.SlideMenuHere(state: SlideMenuState) {
-    val layer = LocalMenuLayer.current
-    if (layer == null) {
-        SlideMenuHost(state)
-        return
-    }
-    DisposableEffect(layer, state) {
-        layer.state = state
-        onDispose { if (layer.state === state) layer.state = null }
-    }
-}
 
 @Stable
 class SlideMenuState {
@@ -222,14 +201,11 @@ fun Modifier.holdToSlide(
                 scope.launch { interaction.emit(press) }
                 val long = if (enabled) awaitLongPressOrCancellation(down.id) else null
                 if (long == null) {
-                    val up = currentEvent.changes.firstOrNull { it.id == down.id }
-                    val tapped = up != null && !up.pressed && !up.isConsumed &&
-                        up.position.x in 0f..size.width.toFloat() && up.position.y in 0f..size.height.toFloat()
+                    val tapped = tapped(down.id)
                     if (!enabled) {
                         while (currentEvent.changes.any { it.pressed }) awaitPointerEvent()
-                        val end = currentEvent.changes.firstOrNull { it.id == down.id }
                         scope.launch { interaction.emit(PressInteraction.Release(press)) }
-                        if (end != null && !end.isConsumed && end.position.x in 0f..size.width.toFloat() && end.position.y in 0f..size.height.toFloat()) onTap()
+                        if (tapped(down.id)) onTap()
                         return@awaitEachGesture
                     }
                     scope.launch { interaction.emit(if (tapped) PressInteraction.Release(press) else PressInteraction.Cancel(press)) }
@@ -247,17 +223,13 @@ fun Modifier.holdToSlide(
                 val origin = long.position
                 var moved = false
                 long.consume()
-                while (true) {
-                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    change.consume()
-                    if ((change.position - origin).getDistance() > viewConfiguration.touchSlop) moved = true
-                    val at = state.hit(change.position + anchor.topLeft)
+                follow(down.id) { to ->
+                    if ((to - origin).getDistance() > viewConfiguration.touchSlop) moved = true
+                    val at = state.hit(to + anchor.topLeft)
                     if (at != state.hovered) {
                         state.hovered = at
                         if (at != null) view.haptic(Haptic.Segment)
                     }
-                    if (!change.pressed) break
                 }
                 val at = state.hovered
                 when {
@@ -345,6 +317,13 @@ private fun SlideRow(state: SlideMenuState, i: Int, item: SlideItem, shape: andr
         MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "row"
     )
+    fun tone(rest: Color) = if (item.danger) {
+        c.error
+    } else if (hot) {
+        c.onSecondaryContainer
+    } else {
+        rest
+    }
     val grow by animateFloatAsState(if (hot) 0.98f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "grow")
     Row(
         Modifier.fillMaxWidth().scale(grow).heightIn(min = 56.dp).clip(shape).background(bg)
@@ -365,13 +344,7 @@ private fun SlideRow(state: SlideMenuState, i: Int, item: SlideItem, shape: andr
             Icon(
                 item.icon,
                 null,
-                tint = if (item.danger) {
-                    c.error
-                } else if (hot) {
-                    c.onSecondaryContainer
-                } else {
-                    c.onSurfaceVariant
-                },
+                tint = tone(c.onSurfaceVariant),
                 modifier = Modifier.padding(start = 4.dp).size(24.dp)
             )
             Spacer(Modifier.width(16.dp))
@@ -380,13 +353,7 @@ private fun SlideRow(state: SlideMenuState, i: Int, item: SlideItem, shape: andr
             Text(
                 item.title,
                 style = MaterialTheme.typography.titleSmall,
-                color = if (item.danger) {
-                    c.error
-                } else if (hot) {
-                    c.onSecondaryContainer
-                } else {
-                    c.onSurface
-                },
+                color = tone(c.onSurface),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

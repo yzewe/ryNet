@@ -8,96 +8,79 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 enum class RoutingMode(
-    val key: String,
+    override val key: String,
     @StringRes val title: Int,
     @StringRes val summary: Int
-) {
-    Smart("smart", R.string.settings_routing_smart, R.string.settings_routing_smart_summary),
-    Subscription("subscription", R.string.settings_routing_subscription, R.string.settings_routing_subscription_summary),
-    Global("global", R.string.settings_routing_global, R.string.settings_routing_global_summary),
-    Custom("custom", R.string.settings_routing_custom, R.string.settings_routing_custom_summary),
-    Direct("direct", R.string.settings_routing_direct, R.string.settings_routing_direct_summary)
+) : Keyed {
+    Smart("smart", R.string.routes_rest_smart, R.string.routes_rest_smart_text),
+    Subscription("subscription", R.string.routes_rest_sub, R.string.routes_rest_sub_text),
+    Global("global", R.string.routes_to_vpn, R.string.routes_rest_vpn_text),
+    Direct("direct", R.string.routes_to_direct, R.string.routes_rest_direct_text)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-
-        val selectable = listOf(Smart, Subscription, Global, Direct)
-    }
+    companion object : ByKey<RoutingMode>({ entries })
 }
 
 enum class PingMode(
     val code: Int,
-    val key: String,
+    override val key: String,
     @StringRes val title: Int,
     @StringRes val summary: Int
-) {
+) : Keyed {
     Tcp(0, "tcp", R.string.settings_ping_mode_tcp, R.string.settings_ping_mode_tcp_summary),
     Icmp(2, "icmp", R.string.settings_ping_mode_icmp, R.string.settings_ping_mode_icmp_summary),
     Proxy(1, "proxy", R.string.settings_ping_mode_proxy, R.string.settings_ping_mode_proxy_summary),
     ProxyWarm(3, "proxy2", R.string.settings_ping_mode_proxy_warm, R.string.settings_ping_mode_proxy_warm_summary)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<PingMode>({ entries })
 }
 
-enum class ThemeMode(val key: String, @StringRes val title: Int, val summary: String) {
+enum class ThemeMode(override val key: String, @StringRes val title: Int, val summary: String) : Keyed {
     System("system", R.string.settings_theme_auto, ""),
     Light("light", R.string.settings_theme_light, ""),
     Dark("dark", R.string.settings_theme_dark, ""),
     Amoled("amoled", R.string.settings_theme_amoled, "")
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<ThemeMode>({ entries })
 }
 
-enum class ServerSort(val key: String, @StringRes val title: Int) {
+enum class ServerSort(override val key: String, @StringRes val title: Int) : Keyed {
     Default("default", R.string.settings_sort_default),
     Ping("ping", R.string.settings_sort_ping),
     Name("name", R.string.settings_sort_name)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<ServerSort>({ entries })
 }
 
-enum class SubClient(val key: String, @StringRes val title: Int) {
+enum class SubClient(override val key: String, @StringRes val title: Int) : Keyed {
     RyNet("rynet", R.string.settings_sub_client_rynet),
     Happ("happ", R.string.settings_sub_client_happ),
     Custom("custom", R.string.settings_sub_client_custom)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<SubClient>({ entries })
 }
 
-enum class ServerView(val key: String, @StringRes val title: Int) {
+enum class ServerView(override val key: String, @StringRes val title: Int) : Keyed {
     Groups("groups", R.string.settings_view_groups),
     Single("single", R.string.settings_view_single)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<ServerView>({ entries })
 }
 
-enum class ServerInfo(val key: String, @StringRes val title: Int) {
+enum class ServerInfo(override val key: String, @StringRes val title: Int) : Keyed {
     Description("description", R.string.settings_server_info_description),
     Protocol("protocol", R.string.settings_server_info_protocol)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<ServerInfo>({ entries })
 }
 
-enum class ServerGrid(val key: String, @StringRes val title: Int, val columns: Int?) {
+enum class ServerGrid(override val key: String, @StringRes val title: Int, val columns: Int?) : Keyed {
     Auto("auto", R.string.settings_grid_auto, null),
     One("1x1", R.string.settings_grid_one, 1),
     Two("2x1", R.string.settings_grid_two, 2),
@@ -105,23 +88,20 @@ enum class ServerGrid(val key: String, @StringRes val title: Int, val columns: I
     ;
 
     fun fixed(widthDp: Int): Int? = columns?.takeIf { it < 3 || widthDp >= 560 }
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    fun beside(): Int = (columns ?: 1).coerceAtMost(2)
+    companion object : ByKey<ServerGrid>({ entries })
 }
 
-enum class HomeBg(val key: String, @StringRes val title: Int) {
+enum class HomeBg(override val key: String, @StringRes val title: Int) : Keyed {
     Dots("dots", R.string.settings_home_bg_dots),
     Smooth("smooth", R.string.settings_home_bg_smooth),
     Plain("plain", R.string.settings_home_bg_plain)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<HomeBg>({ entries })
 }
 
-enum class LiveChip(val key: String, @StringRes val title: Int, val sample: String) {
+enum class LiveChip(override val key: String, @StringRes val title: Int, val sample: String) : Keyed {
     Timer("timer", R.string.settings_live_chip_timer, "1:23:45"),
     Flag("flag", R.string.settings_live_chip_flag, "\uD83C\uDDEB\uD83C\uDDEE"),
     Ping("ping", R.string.settings_live_chip_ping, "48"),
@@ -135,19 +115,15 @@ enum class LiveChip(val key: String, @StringRes val title: Int, val sample: Stri
         else -> sample
     }
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<LiveChip>({ entries })
 }
 
-enum class SectionDivider(val key: String, @StringRes val title: Int) {
+enum class SectionDivider(override val key: String, @StringRes val title: Int) : Keyed {
     None("none", R.string.settings_divider_none),
     Gap("gap", R.string.settings_divider_gap)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<SectionDivider>({ entries })
 }
 
 enum class Fragment(
@@ -176,6 +152,7 @@ enum class Fragment(
 
 data class Settings(
     val routing: RoutingMode = RoutingMode.Subscription,
+    val routingFor: Map<String, RoutingMode> = emptyMap(),
     val pingMode: PingMode = PingMode.ProxyWarm,
     val pingOnStart: Boolean = false,
     val sort: ServerSort = ServerSort.Default,
@@ -201,10 +178,9 @@ data class Settings(
     val sendHwid: Boolean = true,
     val subClient: SubClient = SubClient.Happ,
     val subHeaders: String = "",
-    val rules: List<Rule> = emptyList(),
-    val sets: List<RuleSet> = emptyList(),
-    val rest: RuleAction = RuleAction.Proxy,
-    val userRules: String = "",
+    val routes: List<Route> = emptyList(),
+    val services: List<Service> = Services.DEFAULT,
+    val geoSources: List<GeoSource> = emptyList(),
     val autostart: Boolean = false,
     val wifiPause: Boolean = false,
     val lockOff: Boolean = false,
@@ -264,10 +240,10 @@ data class Settings(
         else -> "custom:" + serverDnsCustom.trim()
     }
 
-    fun ownDns(): List<String> = dnsServers.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
+    fun ownDns(): List<String> = dnsList(dnsServers)
 
     fun dnsFor(sel: Selection?): List<String> = sel?.let { s -> perServerDns[s.sub]?.let { m -> m[s.profile] ?: Profile.parentOf(s.profile)?.let(m::get) } }
-        ?.split(Regex("[\\s,]+"))?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() } ?: ownDns()
+        ?.let(::dnsList)?.takeIf { it.isNotEmpty() } ?: ownDns()
 
     fun requestsLiveUpdate(sdk: Int): Boolean = liveUpdate && sdk >= LIVE_UPDATE_SDK
 
@@ -277,10 +253,12 @@ data class Settings(
 
     fun pinned(sub: String?): List<String> = sub?.let { pins[it] }.orEmpty()
 
-    fun pin(sub: String, remarks: String, on: Boolean): Settings {
-        val now = pinned(sub).filter { it != remarks } + if (on) listOf(remarks) else emptyList()
-        return copy(pins = if (now.isEmpty()) pins - sub else pins + (sub to now))
+    private fun Map<String, List<String>>.toggled(sub: String, remarks: String, on: Boolean): Map<String, List<String>> {
+        val now = this[sub].orEmpty().filter { it != remarks } + if (on) listOf(remarks) else emptyList()
+        return if (now.isEmpty()) this - sub else this + (sub to now)
     }
+
+    fun pin(sub: String, remarks: String, on: Boolean): Settings = copy(pins = pins.toggled(sub, remarks, on))
 
     fun serverDns(sub: String, remarks: String, dns: String): Settings {
         val now = perServerDns[sub].orEmpty().let { if (dns.isBlank()) it - remarks else it + (remarks to dns.trim()) }
@@ -291,6 +269,7 @@ data class Settings(
 
     fun toJson(): JSONObject = JSONObject()
         .put("routingMode", routing.key)
+        .put("routingFor", JSONObject(routingFor.mapValues { it.value.key }))
         .put("pingMode", pingMode.key)
         .put("pingOnStart", pingOnStart)
         .put("sort", sort.key)
@@ -309,17 +288,16 @@ data class Settings(
         .put("serverDns", serverDns.key)
         .put("serverDnsCustom", serverDnsCustom)
         .put("dnsServers", dnsServers)
-        .put("pins", JSONObject().apply { pins.forEach { (k, v) -> put(k, JSONArray(v)) } })
-        .put("perServerDns", JSONObject().apply { perServerDns.forEach { (k, v) -> put(k, JSONObject(v)) } })
+        .put("pins", JSONObject(pins))
+        .put("perServerDns", JSONObject(perServerDns))
         .put("hwid", hwid)
         .put("sendHwid", sendHwid)
         .put("autoUpdate", autoUpdate)
         .put("subHeaders", subHeaders)
         .put("subClient", subClient.key)
-        .put("userRules", userRules)
-        .put("rules", Rules.toJson(rules))
-        .put("sets", RuleSets.toJson(sets))
-        .put("rest", rest.key)
+        .put("geoSources", JSONArray(geoSources.map { it.toJson() }))
+        .put("sets", Routes.toJson(routes))
+        .put("services", Services.toJson(services))
         .put("autostart", autostart)
         .put("wifiPause", wifiPause)
         .put("lockOff", lockOff)
@@ -355,9 +333,9 @@ data class Settings(
         .put("autoSelect", autoSelect)
         .put("autoFeature", autoFeature)
         .put("autoSkipSubs", JSONArray(autoSkipSubs))
-        .put("autoSkip", JSONObject().apply { autoSkip.forEach { (k, v) -> put(k, JSONArray(v)) } })
+        .put("autoSkip", JSONObject(autoSkip))
         .put("autoWlSubs", JSONArray(autoWlSubs))
-        .put("autoWl", JSONObject().apply { autoWl.forEach { (k, v) -> put(k, JSONArray(v)) } })
+        .put("autoWl", JSONObject(autoWl))
         .put("autoPins", autoPins)
         .put("autoTransports", JSONArray(autoTransports))
         .put("autoWhitelist", autoWhitelist.key)
@@ -372,7 +350,8 @@ data class Settings(
         .put("dismissedNotices", JSONArray(dismissedNotices))
 
     fun tunnelDiffers(other: Settings): Boolean = routing != other.routing || effectiveRules() != other.effectiveRules() ||
-        Rules.servers(rules, sets) != Rules.servers(other.rules, other.sets) ||
+        Routes.servers(routes) != Routes.servers(other.routes) ||
+        (geoSources.map { it.id } != other.geoSources.map { it.id } && effectiveRules().contains("geo", true)) ||
         debugLog != other.debugLog || fakeDns != other.fakeDns || serverDns != other.serverDns || serverDnsCustom != other.serverDnsCustom || mtu != other.mtu ||
         ownDns() != other.ownDns() || perServerDns != other.perServerDns ||
         fragment != other.fragment || fragmentLength != other.fragmentLength || fragmentInterval != other.fragmentInterval ||
@@ -381,10 +360,7 @@ data class Settings(
 
     fun autoSkipped(sub: String): List<String> = autoSkip[sub].orEmpty()
 
-    fun autoSkip(sub: String, remarks: String, on: Boolean): Settings {
-        val now = autoSkipped(sub).filter { it != remarks } + if (on) listOf(remarks) else emptyList()
-        return copy(autoSkip = if (now.isEmpty()) autoSkip - sub else autoSkip + (sub to now))
-    }
+    fun autoSkip(sub: String, remarks: String, on: Boolean): Settings = copy(autoSkip = autoSkip.toggled(sub, remarks, on))
 
     fun autoSkipAll(sub: String, remarks: List<String>, on: Boolean): Settings = copy(autoSkip = if (on) autoSkip + (sub to remarks.distinct()) else autoSkip - sub)
 
@@ -394,14 +370,25 @@ data class Settings(
 
     fun isAutoWl(sub: String, remarks: String): Boolean = sub in autoWlSubs || remarks in autoWlServers(sub)
 
-    fun autoWlServer(sub: String, remarks: String, on: Boolean): Settings {
-        val now = autoWlServers(sub).filter { it != remarks } + if (on) listOf(remarks) else emptyList()
-        return copy(autoWl = if (now.isEmpty()) autoWl - sub else autoWl + (sub to now))
-    }
+    fun autoWlServer(sub: String, remarks: String, on: Boolean): Settings = copy(autoWl = autoWl.toggled(sub, remarks, on))
 
     fun autoWlSub(sub: String, on: Boolean): Settings = copy(autoWlSubs = autoWlSubs.filter { it != sub } + if (on) listOf(sub) else emptyList(), autoWl = if (on) autoWl - sub else autoWl)
 
+    fun on(sel: Selection?): Settings = if (sel == null) {
+        this
+    } else {
+        copy(routing = mode(sel.sub), routingFor = emptyMap(), routes = routes.filter { it.enabled && it.worksFor(sel) })
+    }
+
+    fun mode(sub: String?): RoutingMode = routingFor[sub] ?: routing
+
     fun onlySubs(ids: Set<String>): Settings = copy(
+        routingFor = routingFor.filterKeys { it in ids },
+        routes = if (ids.isEmpty()) {
+            routes
+        } else {
+            routes.map { r -> r.scope.filter { it.sub in ids }.let { if (it.size == r.scope.size) r else r.copy(scope = it, enabled = r.enabled && it.isNotEmpty()) } }
+        },
         autoSkipSubs = autoSkipSubs.filter { it in ids },
         autoSkip = autoSkip.filterKeys { it in ids },
         autoWlSubs = autoWlSubs.filter { it in ids },
@@ -412,31 +399,32 @@ data class Settings(
         healthCheck != other.healthCheck || healthSec != other.healthSec || notifyDetails != other.notifyDetails || liveUpdate != other.liveUpdate || liveChip != other.liveChip ||
         background != other.background || autoUpdate != other.autoUpdate || wifiPause != other.wifiPause || lockOff != other.lockOff
 
-    fun vpnOnlyApps(): List<String> = if (vpnAppsOnly) {
-        (
-            rules.filter { it.kind == RuleKind.App && it.action != RuleAction.Direct }.map { it.value.trim() } +
-                sets.filter { it.enabled && it.action != RuleAction.Direct }.flatMap { it.apps }
-            ).distinct().sorted()
-    } else {
-        emptyList()
-    }
+    private fun appsInVpn(): List<String> = routes.filter { it.enabled && it.action != RuleAction.Direct }.flatMap { it.what.of(Part.App) }.distinct().sorted()
+
+    val appRoutes: Boolean get() = appsInVpn().isNotEmpty()
+
+    fun vpnOnlyApps(): List<String> = if (vpnAppsOnly) appsInVpn() else emptyList()
 
     fun directApps(): Set<String> {
         val out = mutableSetOf<String>()
         val decided = mutableSetOf<String>()
+        var limited = false
         for (line in effectiveRules().lines()) {
             val rule = line.trim().removePrefix("-").trim()
             if (rule.isEmpty() || rule.startsWith("#")) continue
+            if (rule.startsWith("ROUTE", ignoreCase = true)) limited = '(' in rule
             val m = PROCESS_RULE.matchEntire(rule) ?: continue
             val (app, action) = m.destructured
-            if (decided.add(app) && action.equals("DIRECT", ignoreCase = true)) out += app
+            if (decided.add(app) && !limited && action.equals("DIRECT", ignoreCase = true)) out += app
         }
         return out
     }
 
-    fun effectiveRules(): String = Rules.mihomo(rules, userRules, sets, appsOnly = vpnAppsOnly)
+    fun effectiveRules(): String = Routes.mihomo(routes, appsOnly = vpnAppsOnly)
 
-    fun ruleSetUrls(): List<String> = RULE_SET.findAll(effectiveRules()).map { it.groupValues[1] }.toList()
+    fun ruledApps(): Set<String> = PROCESS.findAll(effectiveRules()).mapTo(HashSet()) { it.groupValues[1] }
+
+    fun ruleSetUrls(): List<String> = buildList { RULE_SET.each(effectiveRules()) { add(it.group(1)!!) } }
 
     companion object {
         val MTU_RANGE = 576..9000
@@ -454,18 +442,22 @@ data class Settings(
 
         const val LIVE_UPDATE_SDK = 36
 
-        fun noticeKey(scope: String, text: String): String = scope + ":" + java.security.MessageDigest.getInstance("SHA-1").digest(text.trim().toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        fun noticeKey(scope: String, text: String): String = scope + ":" + digest(text.trim(), 8, "SHA-1")
+
+        fun dnsList(text: String): List<String> = text.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
+        private val PROCESS = Regex("""(?i)PROCESS-NAME\s*,\s*([\w.]+)""")
         private val PROCESS_RULE = Regex("""(?i)PROCESS-NAME\s*,\s*([\w.]+)\s*,\s*(\w+).*""")
         private val RULE_SET = Regex("""(?im)^\s*-?\s*RULE-SET\s*,\s*(https?://[^,\s]+)""")
 
-        fun load(ctx: Context): Settings = Store.read(ctx, FILE)?.let {
-            runCatching { fromJson(JSONObject(it)) }.getOrNull()
-        } ?: Settings()
+        private val saved = Store.Cached(FILE) { text -> jsonOrNull(text)?.let { runCatching { fromJson(it) }.getOrNull() } }
 
-        fun fromJson(o: JSONObject): Settings = migrate(
-            Settings(
-                routing = RoutingMode.of(o.optString("routingMode"))
-                    ?: if (o.optBoolean("subscriptionRules", true)) RoutingMode.Subscription else RoutingMode.Global,
+        fun load(ctx: Context): Settings = saved.load(ctx) ?: Settings()
+
+        fun fromJson(o: JSONObject): Settings {
+            val (mode, text) = oldMode(o)
+            return Settings(
+                routing = mode,
+                routingFor = o.optJSONObject("routingFor").texts().mapNotNull { (id, key) -> RoutingMode.of(key)?.let { id to it } }.toMap(),
                 pingMode = PingMode.of(o.optString("pingMode")) ?: PingMode.ProxyWarm,
                 pingOnStart = o.optBoolean("pingOnStart", false),
                 sort = ServerSort.of(o.optString("sort")) ?: ServerSort.Default,
@@ -484,17 +476,16 @@ data class Settings(
                 serverDns = ServerDns.of(o.optString("serverDns")) ?: ServerDns.Auto,
                 serverDnsCustom = o.optString("serverDnsCustom"),
                 dnsServers = o.optString("dnsServers"),
-                pins = o.optJSONObject("pins")?.let { p -> p.keys().asSequence().associateWith { k -> p.optJSONArray(k)?.let { a -> (0 until a.length()).map(a::optString).filter(String::isNotEmpty) }.orEmpty() }.filterValues { it.isNotEmpty() } }.orEmpty(),
-                perServerDns = o.optJSONObject("perServerDns")?.let { p -> p.keys().asSequence().associateWith { k -> p.optJSONObject(k)?.let { m -> m.keys().asSequence().associateWith(m::optString).filterValues(String::isNotBlank) }.orEmpty() }.filterValues { it.isNotEmpty() } }.orEmpty(),
+                pins = o.optJSONObject("pins").lists(),
+                perServerDns = o.optJSONObject("perServerDns").entries { optJSONObject(it).texts() }.filterValues { it.isNotEmpty() },
                 hwid = o.optString("hwid"),
                 sendHwid = o.optBoolean("sendHwid", true),
                 autoUpdate = o.optBoolean("autoUpdate", true),
                 subHeaders = o.optString("subHeaders"),
                 subClient = SubClient.of(o.optString("subClient")) ?: SubClient.Happ,
-                userRules = o.optString("userRules"),
-                rules = migrateApps(Rules.fromJson(o.optJSONArray("rules")), o),
-                sets = RuleSets.fromJson(o.optJSONArray("sets")),
-                rest = RuleAction.of(o.optString("rest")) ?: RuleAction.Proxy,
+                geoSources = GeoSource.fromJson(o.optJSONArray("geoSources")),
+                routes = Routes.old(o) + Routes.fromJson(o.optJSONArray("sets")) + listOf(Routes.text("oldtext", text)).filterNot { it.empty },
+                services = Services.fromJson(o.optJSONArray("services")),
                 autostart = o.optBoolean("autostart", false),
                 wifiPause = o.optBoolean("wifiPause", false),
                 lockOff = o.optBoolean("lockOff", false),
@@ -529,12 +520,12 @@ data class Settings(
                 chainProfile = o.optString("chainProfile"),
                 autoSelect = o.optBoolean("autoSelect", false),
                 autoFeature = o.optBoolean("autoFeature", o.optBoolean("autoSelect", false)),
-                autoSkipSubs = o.optJSONArray("autoSkipSubs")?.let { a -> (0 until a.length()).map(a::optString).filter(String::isNotEmpty) }.orEmpty(),
-                autoWlSubs = o.optJSONArray("autoWlSubs")?.let { a -> (0 until a.length()).map(a::optString).filter(String::isNotEmpty) }.orEmpty(),
-                autoWl = o.optJSONObject("autoWl")?.let { p -> p.keys().asSequence().associateWith { k -> p.optJSONArray(k)?.let { a -> (0 until a.length()).map(a::optString).filter(String::isNotEmpty) }.orEmpty() }.filterValues { it.isNotEmpty() } }.orEmpty(),
-                autoSkip = o.optJSONObject("autoSkip")?.let { p -> p.keys().asSequence().associateWith { k -> p.optJSONArray(k)?.let { a -> (0 until a.length()).map(a::optString).filter(String::isNotEmpty) }.orEmpty() }.filterValues { it.isNotEmpty() } }.orEmpty(),
+                autoSkipSubs = o.optJSONArray("autoSkipSubs").names(),
+                autoWlSubs = o.optJSONArray("autoWlSubs").names(),
+                autoWl = o.optJSONObject("autoWl").lists(),
+                autoSkip = o.optJSONObject("autoSkip").lists(),
                 autoPins = o.optBoolean("autoPins", true),
-                autoTransports = o.optJSONArray("autoTransports")?.let { a -> (0 until a.length()).map(a::optString).filter(String::isNotEmpty) }.orEmpty(),
+                autoTransports = o.optJSONArray("autoTransports").names(),
                 autoWhitelist = WhitelistMode.of(o.optString("autoWhitelist")) ?: WhitelistMode.Auto,
                 autoHome = o.optString("autoHome", AUTO_HOME).takeIf { it.isNotBlank() && it !in AUTO_HOME_OLD } ?: AUTO_HOME,
                 autoFree = o.optString("autoFree", AUTO_FREE).ifBlank { AUTO_FREE },
@@ -544,17 +535,21 @@ data class Settings(
                 autoSpeed = o.optBoolean("autoSpeed", true),
                 autoSaveData = o.optBoolean("autoSaveData", false),
                 autoNotify = o.optBoolean("autoNotify", true),
-                dismissedNotices = o.optJSONArray("dismissedNotices")?.let { a -> (0 until a.length()).map(a::optString).filter(String::isNotEmpty) }.orEmpty()
+                dismissedNotices = o.optJSONArray("dismissedNotices").names()
             )
-        )
+        }
 
-        private fun migrate(s: Settings): Settings {
-            if (s.routing != RoutingMode.Custom) return s
-            val direct = s.rest == RuleAction.Direct && s.userRules.lines().none { it.trim().startsWith("MATCH", ignoreCase = true) }
-            return s.copy(
-                routing = RoutingMode.Global,
-                userRules = if (direct) (s.userRules.trimEnd() + "\nMATCH,DIRECT").trimStart() else s.userRules
-            )
+        private fun oldMode(o: JSONObject): Pair<RoutingMode, String> {
+            val key = o.optString("routingMode")
+            val mode = RoutingMode.of(key) ?: if (key != "custom" && o.optBoolean("subscriptionRules", true)) RoutingMode.Subscription else RoutingMode.Global
+            val text = o.optString("userRules").trim()
+            val rows = Routes.rows(text)
+            val last = rows.lastOrNull()?.removePrefix("-")?.replace(" ", "")
+            return when {
+                last.equals("MATCH,DIRECT", true) -> RoutingMode.Direct to text.substringBeforeLast(rows.last()).trim()
+                key == "custom" && o.optString("rest") == RuleAction.Direct.key && rows.none { it.startsWith("MATCH", true) } -> RoutingMode.Direct to text
+                else -> mode to text
+            }
         }
 
         fun save(ctx: Context, s: Settings) = Store.write(ctx, FILE, s.toJson().toString())
@@ -578,13 +573,14 @@ data class Settings(
             if (old.killSwitch && !new.killSwitch) {
                 runCatching { dev.yzewe.rynet.vpn.RynetService.unblock(ctx) }
             }
-            if (new.effectiveRules() != old.effectiveRules()) {
+            val gone = old.geoSources.map { it.id } - new.geoSources.map { it.id }.toSet()
+            if (new.effectiveRules() != old.effectiveRules() || new.geoSources != old.geoSources) {
                 val app = ctx.applicationContext
                 Thread {
+                    gone.forEach { GeoDat.remove(app, it) }
                     runCatching {
                         val sub = Subs.selection(app)?.let { sel -> Subs.list(app).firstOrNull { it.id == sel.sub } }
-                        val body = sub?.let { Subs.body(app, it.id).orEmpty() + "\n" + it.info.routing?.let { r -> GeoDat.localize(app, r) }.orEmpty() }.orEmpty()
-                        Geo.update(app, body + "\n" + new.effectiveRules())
+                        Geo.update(app, sub?.let { Subs.geoTexts(app, it) }.orEmpty())
                     }
                 }.start()
             }
@@ -592,34 +588,12 @@ data class Settings(
     }
 }
 
-enum class ServerDns(val key: String, @StringRes val title: Int) {
+enum class ServerDns(override val key: String, @StringRes val title: Int) : Keyed {
     Auto("auto", R.string.settings_dns_auto),
     Cloudflare("cloudflare", R.string.settings_dns_cloudflare),
     Google("google", R.string.settings_dns_google),
     System("system", R.string.settings_dns_system),
     Custom("custom", R.string.settings_dns_custom);
 
-    companion object {
-        fun of(key: String) = entries.firstOrNull { it.key == key }
-    }
-}
-
-private fun migrateApps(rules: List<Rule>, o: JSONObject): List<Rule> {
-    val out = rules.toMutableList()
-    val has = { pkg: String -> out.any { it.kind == RuleKind.App && it.value == pkg } }
-    o.optJSONArray("appServers")?.let { a ->
-        for (i in 0 until a.length()) {
-            val x = a.optJSONObject(i) ?: continue
-            val pkg = x.optString("pkg")
-            val sub = x.optString("sub")
-            val profile = x.optString("profile")
-            if (pkg.isNotEmpty() && sub.isNotEmpty() && profile.isNotEmpty() && !has(pkg)) out += Rule(RuleKind.App, pkg, RuleAction.Server, Selection(sub, profile))
-        }
-    }
-    if (o.optBoolean("vpnAppsOnly")) {
-        o.optJSONArray("vpnApps")?.let { a ->
-            for (i in 0 until a.length()) a.optString(i).takeIf { it.isNotEmpty() && !has(it) }?.let { out += Rule(RuleKind.App, it, RuleAction.Proxy) }
-        }
-    }
-    return out
+    companion object : ByKey<ServerDns>({ entries })
 }

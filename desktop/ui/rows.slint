@@ -1,0 +1,513 @@
+import { Theme, L, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Opt, Row } from "types.slint";
+import { S, Pop, Drag } from "state.slint";
+import { T, Icon, Pic, Btn, IconBtn, Switch, Mark, Seg, Chip, Input, Steps, Bar, Press, Spinner, Scroll, Rail, Plate, Grow, Card, Shade, Pill } from "kit.slint";
+import { Badge, Stack, DestPill, RestCard, Tiles, Plus, Empty } from "parts.slint";
+import { ListView } from "std-widgets.slint";
+
+component Frame inherits Press {
+    in property <Row> r;
+    in property <bool> taps: true;
+    in property <bool> raised;
+    in property <bool> picked;
+    in property <bool> loose;
+    in property <bool> head: root.r.first;
+    in property <bool> tail: root.r.last;
+    property <color> tile: root.picked ? (Theme.fluent ? Theme.chosen : Theme.sel) : root.raised ? Theme.fill : Theme.tile;
+    property <color> tile-hot: root.raised ? Theme.chosen : Theme.tile-hot;
+    property <color> tile-down: Theme.fluent ? root.tile-hot : root.raised ? Theme.press : Theme.tile.mix(Theme.text, 0.88);
+    out property <color> skin: !root.hot || !root.taps || root.picked ? root.tile : root.down ? root.tile-down : root.tile-hot;
+    property <bool> bare: Theme.fluent && (root.r.kind == "check" || root.r.kind == "radio");
+    property <length> up: root.bare || root.loose ? 0px : Theme.skip(root.r.first);
+    property <length> top: Theme.fluent || root.loose || root.head ? Theme.section : Theme.inner;
+    property <length> low: Theme.fluent || root.loose || root.tail ? Theme.section : Theme.inner;
+    animate top, low { duration: Motion.mid; easing: Motion.glide; }
+    enabled: !root.r.off && root.taps;
+    label: root.r.title;
+    ring: Theme.section;
+    animate opacity { duration: 200ms; easing: Motion.fade; }
+    if !root.raised && !Theme.fluent: Card { x: 0px; y: root.up; width: parent.width; height: parent.height - root.up; border-top-left-radius: root.top; border-top-right-radius: root.top; border-bottom-left-radius: root.low; border-bottom-right-radius: root.low; }
+    Rectangle {
+        x: 0px;
+        y: root.up;
+        width: parent.width;
+        height: parent.height - root.up;
+        background: root.bare ? (root.hot ? Theme.faint : transparent) : root.skin;
+        animate background { duration: Motion.short; easing: Motion.fade; }
+        border-width: Theme.fluent && !root.bare ? 1px : 0px;
+        border-color: Theme.line;
+        border-top-left-radius: root.top;
+        border-top-right-radius: root.top;
+        border-bottom-left-radius: root.low;
+        border-bottom-right-radius: root.low;
+    }
+    @children
+}
+
+component Combo inherits Rectangle {
+    in property <string> text;
+    in property <bool> hot;
+    in property <bool> down;
+    height: 32px;
+    Plate { hot: root.hot; down: root.down; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 11px;
+        spacing: 10px;
+        T { text: root.text; min-width: 0px; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; Icon { size: 12px; text: Icons.expand-more; color: Theme.text2; } }
+    }
+}
+
+component Words inherits VerticalLayout {
+    in property <Row> r;
+    alignment: center;
+    spacing: 3px;
+    horizontal-stretch: 1;
+    T { text: root.r.title; font-weight: Theme.fluent ? 400 : 500; color: root.r.bad ? Theme.bad : Theme.text; min-width: 0px; }
+    if root.r.sub != "": T { text: root.r.sub; font-size: 12px; color: Theme.text2; wrap: word-wrap; overflow: clip; min-width: 0px; }
+    if root.r.note != "": T { text: root.r.note; font-size: 12px; color: Theme.tone(root.r.tone); wrap: word-wrap; overflow: clip; min-width: 0px; }
+}
+
+component Line inherits HorizontalLayout {
+    in property <Row> r;
+    property <bool> bare: Theme.fluent && (root.r.kind == "check" || root.r.kind == "radio");
+    property <length> air: !Theme.fluent ? 10px : root.bare || root.r.kind == "entry" ? 8px : 13px;
+    property <length> skip: root.bare ? 0px : Theme.skip(root.r.first);
+    padding-left: root.bare ? 8px : 16px;
+    padding-right: root.bare ? 8px : 14px;
+    padding-top: root.air + root.skip;
+    padding-bottom: root.air;
+    spacing: root.bare ? 12px : Theme.fluent ? 16px : 14px;
+    min-height: !Theme.fluent ? 52px + root.skip : (root.bare ? 40px : root.air > 10px ? 60px : 48px) + root.skip;
+    if root.r.kind == "check" || root.r.kind == "radio": VerticalLayout { alignment: center; Mark { on: root.r.on; round: root.r.kind == "radio"; } }
+    if root.r.flag.width > 0 && root.r.kind != "flow": VerticalLayout { alignment: center; Image { width: root.r.kind == "entry" ? 32px : 24px; height: self.width * 0.75; source: root.r.flag; } }
+    if root.r.icon != "" && root.r.kind == "entry": VerticalLayout { alignment: center; HorizontalLayout { width: 32px; alignment: center; Pic { icon: root.r.icon; size: 20px; tint: Theme.accent; } } }
+    if root.r.icon != "" && root.r.kind != "entry": VerticalLayout { alignment: center; Pic { icon: root.r.icon; size: Theme.fluent ? 20px : 18px; tint: root.r.bad ? Theme.bad : root.r.tone > 0 ? Theme.tone(root.r.tone) : Theme.fluent ? Theme.text : Theme.text2; } }
+    Words { r: root.r; }
+    @children
+}
+
+component Slot inherits Rectangle {
+    in property <Row> r;
+    in property <string> id;
+    in property <int> nth;
+    in property <bool> raised;
+    in property <bool> ghost;
+    in property <length> room;
+    property <bool> route: root.r.kind == "route";
+    property <length> tall: root.route ? (Theme.fluent ? 60px : 64px) : 56px;
+    property <length> up: root.ghost ? 0px : Theme.skip(root.r.first);
+    property <length> pitch: root.tall + Theme.skip(false);
+    property <bool> lifted: !root.ghost && Drag.id != "" && Drag.id == root.id;
+    property <bool> kin: !root.ghost && !root.lifted && Drag.id != "" && Drag.kind == root.r.kind;
+    property <int> aim: !root.lifted ? -1 : max(0, min(root.r.of - 1, root.r.at + round((Drag.mouse - Drag.grab - root.absolute-position.y - root.up) / root.pitch)));
+    property <int> step: !root.kin ? 0 : root.r.at > Drag.from && root.r.at <= Drag.to ? -1 : root.r.at < Drag.from && root.r.at >= Drag.to ? 1 : 0;
+    property <length> shift: root.step * root.pitch;
+    animate shift { duration: Drag.id == "" ? 0ms : Motion.mid; easing: Motion.glide; }
+    changed aim => { if (root.lifted && !Drag.landing) { Drag.to = root.aim; } }
+    height: root.tall + root.up;
+    function drop() {
+        Drag.id = "";
+        Drag.landing = false;
+        if (Drag.to != root.r.at) { S.act(root.id, "drop:" + Drag.to); }
+    }
+    Timer { interval: Motion.short; running: root.lifted && Drag.landing; triggered => { root.drop(); } }
+    Rectangle {
+        y: root.shift;
+        height: root.height;
+        opacity: root.lifted ? 0 : 1;
+        frame := Frame {
+            r: root.r;
+            raised: root.raised;
+            loose: root.ghost;
+            head: root.step == 0 ? root.r.first : root.r.at + root.step == 0;
+            tail: root.step == 0 ? root.r.last : root.route && root.r.at + root.step == root.r.of - 1;
+            picked: root.r.on;
+            enabled: true;
+            secondary: root.route;
+            drags: root.r.of > 1;
+            opacity: root.r.off ? 0.55 : 1;
+            clicked => { if (root.route) { S.act(root.id, ""); } }
+            asked(x, y) => { S.ask(root.id, self.absolute-position.x + x, self.absolute-position.y + y); }
+            nudged(by) => { S.act(root.id, "drop:" + max(0, min(root.r.of - 1, root.r.at + by))); }
+            grabbed(y) => {
+                Drag.landing = false;
+                Drag.kind = root.r.kind;
+                Drag.nth = root.nth;
+                Drag.from = root.r.at;
+                Drag.to = root.r.at;
+                Drag.of = root.r.of;
+                Drag.grab = y - root.up;
+                Drag.mouse = root.absolute-position.y + y;
+                Drag.id = root.id;
+            }
+            dragged(y) => { if (!Drag.landing) { Drag.mouse = y; } }
+            dropped => {
+                Drag.landing = true;
+                Drag.mouse = root.absolute-position.y + root.up + Drag.grab + (Drag.to - root.r.at) * root.pitch;
+            }
+            if Theme.fluent && root.r.on: Pill { x: 0px; y: root.up + (root.tall - self.height) / 2; }
+            HorizontalLayout {
+                padding-top: root.up;
+                padding-left: root.route && !Theme.fluent ? 12px : 16px;
+                padding-right: 8px;
+                spacing: Theme.fluent ? 16px : 14px;
+                if root.route && !Theme.fluent: VerticalLayout { alignment: center; Rectangle { width: 40px; height: 40px; border-radius: 12px; background: Theme.soft; Pic { x: 10px; y: 10px; size: 20px; icon: root.r.icon; tint: Theme.on-soft; } } }
+                if root.route && Theme.fluent: VerticalLayout { alignment: center; Pic { size: 20px; icon: root.r.icon; tint: Theme.accent; } }
+                if !root.route && root.r.of > 1: T { width: 14px; text: root.r.at + 1; font-weight: 600; horizontal-alignment: center; color: Theme.text2; }
+                if !root.route && root.r.flag.width > 0: VerticalLayout { alignment: center; Image { width: 32px; height: 24px; source: root.r.flag; } }
+                if !root.route && root.r.icon != "": VerticalLayout { alignment: center; HorizontalLayout { width: 32px; alignment: center; Pic { size: 20px; icon: root.r.icon; tint: Theme.accent; } } }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    T { text: root.r.title; font-weight: Theme.fluent ? 400 : 500; min-width: 0px; }
+                    if root.r.sub != "": HorizontalLayout {
+                        spacing: 6px;
+                        if root.route && root.r.flag.width > 0: VerticalLayout { alignment: center; Image { width: 16px; height: 12px; source: root.r.flag; } }
+                        T { text: root.r.sub; font-size: 12px; color: root.r.bad || (root.route && root.r.tone > 0) ? Theme.bad : Theme.text2; min-width: 0px; horizontal-stretch: 1; }
+                    }
+                }
+                if root.route && root.room > 340px: VerticalLayout { alignment: center; Stack { pics: root.r.opts; more: root.r.value; back: frame.skin; } }
+                if root.route: VerticalLayout { alignment: center; more := IconBtn { icon: Icons.more-vert; label: L.t("Действия", "Actions"); clicked => { S.ask(root.id, more.absolute-position.x, more.absolute-position.y + more.height); } } }
+                if !root.route && root.r.value != "": T { text: root.r.value; color: root.r.tone > 0 ? Theme.tone(root.r.tone) : Theme.text2; }
+                if !root.route && root.r.of > 1: VerticalLayout { alignment: center; Icon { text: Icons.drag-handle; color: Theme.text3; } }
+                if !root.route: HorizontalLayout { for o in root.r.opts: VerticalLayout { alignment: center; IconBtn { icon: o.icon; tip: o.text; clicked => { S.act(root.id, o.id); } } } }
+            }
+        }
+    }
+}
+
+export component RowView inherits VerticalLayout {
+    in property <Row> r;
+    in property <int> nth;
+    in property <bool> ghost;
+    in property <string> scope;
+    property <bool> raised: root.scope == "dlg:" && !Theme.fluent;
+    in property <length> room;
+    property <string> id: root.scope + root.r.id;
+    property <length> big: Theme.fluent ? 36px : 44px;
+    function send(value: string) { S.act(root.id, value); }
+
+    if r.kind == "head": VerticalLayout {
+        padding-top: root.r.on ? 0px : 26px;
+        padding-bottom: 9px;
+        padding-left: Theme.fluent ? 2px : 4px;
+        spacing: 3px;
+        T { text: root.r.title; font-weight: 600; }
+        if root.r.sub != "": T { text: root.r.sub; font-size: 12px; color: Theme.text2; wrap: word-wrap; overflow: clip; }
+    }
+    if r.kind == "text": VerticalLayout {
+        padding-top: 6px;
+        padding-bottom: 6px;
+        padding-left: Theme.fluent ? 2px : 4px;
+        padding-right: 2px;
+        T { text: root.r.title; color: root.r.bad ? Theme.bad : root.r.tone > 0 ? Theme.tone(root.r.tone) : Theme.text2; wrap: word-wrap; overflow: clip; horizontal-alignment: root.r.on ? center : left; }
+    }
+    if r.kind == "gap": Rectangle { height: root.r.on ? 80px : 14px; }
+    if r.kind == "route" || r.kind == "server": Slot { r: root.r; id: root.id; nth: root.nth; raised: root.raised; ghost: root.ghost; room: root.room; }
+    if r.kind == "rest": rest := RestCard { r: root.r; clicked => { S.ask(root.id, rest.absolute-position.x + rest.width - 12px, rest.absolute-position.y + rest.height + 4px); } }
+    if r.kind == "tiles": Tiles { r: root.r; raised: root.raised; picked(id) => { root.send(id); } }
+    if r.kind == "empty": Empty { r: root.r; }
+    if r.kind == "flow": flow := Frame {
+        raised: root.raised;
+        r: root.r;
+        clicked => { S.ask(root.id, flow.absolute-position.x + flow.width - 14px, flow.absolute-position.y + flow.height - 4px); }
+        Line {
+            r: root.r;
+            for o in root.r.opts: VerticalLayout { alignment: center; DestPill { text: o.text; flag: root.r.flag; on: o.on; bad: o.bad; hot: flow.hot; down: flow.down; } }
+        }
+    }
+    if r.kind == "dest": Frame {
+        raised: root.raised;
+        r: root.r;
+        clicked => { root.send(""); }
+        HorizontalLayout {
+            padding-top: Theme.fluent ? 20px : 12px;
+            padding-bottom: self.padding-top;
+            padding-left: Theme.fluent ? 16px : 12px;
+            padding-right: 16px;
+            spacing: Theme.fluent ? 16px : 14px;
+            VerticalLayout { alignment: center; Badge { icon: root.r.icon; lit: root.r.on; bad: root.r.bad; } }
+            T { text: root.r.title; font-weight: Theme.fluent ? 400 : 500; horizontal-stretch: 1; min-width: 0px; }
+            VerticalLayout { alignment: center; Icon { size: Theme.fluent ? 12px : 18px; text: Icons.expand-more; color: Theme.text2; } }
+        }
+    }
+    if r.kind == "name": HorizontalLayout {
+        spacing: 8px;
+        for o in root.r.opts: tile := Press {
+            width: root.big;
+            height: root.big;
+            label: o.text;
+            ring: self.border-radius;
+            border-radius: Theme.fluent ? Theme.radius : 14px;
+            background: self.down ? Theme.soft.mix(Theme.on-soft, 0.86) : self.hot || o.on ? Theme.soft.mix(Theme.on-soft, 0.93) : Theme.soft;
+            animate background { duration: Motion.short; easing: Motion.fade; }
+            clicked => { S.act(o.id, ""); }
+            Pic { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: 20px; icon: o.icon; tint: Theme.on-soft; }
+        }
+        Input { height: root.big; border-radius: Theme.fluent ? Theme.radius : 14px; background: Theme.fluent ? Theme.ctl : Theme.card; horizontal-stretch: 1; label: L.t("Название", "Name"); hint: root.r.sub; value: root.r.value; edited(t) => { root.send(t); } }
+    }
+    if r.kind == "code": Rectangle {
+        border-radius: Theme.fluent ? Theme.radius : Theme.section;
+        border-width: Theme.fluent ? 1px : 0px;
+        border-color: Theme.line;
+        background: root.raised ? Theme.fill : Theme.side;
+        VerticalLayout {
+            padding: Theme.fluent ? 11px : 14px;
+            TextInput { text: root.r.value; read-only: true; single-line: false; wrap: char-wrap; color: Theme.text2; font-family: Theme.mono; font-size: 12px; selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent; }
+        }
+    }
+    if r.kind == "nav" || r.kind == "entry" || r.kind == "check" || r.kind == "radio": Frame {
+        raised: root.raised;
+        r: root.r;
+        taps: !root.r.off && (root.r.kind != "entry" || root.r.on);
+        opacity: root.r.off ? 0.5 : 1;
+        clicked => { root.send(root.r.kind == "check" ? (root.r.on ? "0" : "1") : ""); }
+        Line {
+            r: root.r;
+            if root.r.value != "": T { text: root.r.value; color: root.r.kind == "entry" && root.r.tone > 0 ? Theme.tone(root.r.tone) : Theme.text2; max-width: 260px; }
+            for o in root.r.opts: VerticalLayout {
+                alignment: center;
+                if o.kind == "tag": Rectangle {
+                    border-radius: 5px;
+                    background: o.bad ? Theme.bad-soft : o.on ? Theme.soft : Theme.sel;
+                    HorizontalLayout { padding: 4px; padding-left: 8px; padding-right: 8px; T { text: o.text; font-size: 12px; color: o.bad ? Theme.bad : o.on ? Theme.on-soft : Theme.text2; max-width: 180px; } }
+                }
+                if o.kind == "switch": Press { width: Theme.fluent ? 40px : 52px; height: Theme.fluent ? 20px : 32px; ring: self.height / 2; label: root.r.title; clicked => { root.send(o.id); } Switch { on: o.on; hot: parent.hot; down: parent.down; } }
+                if o.kind == "": IconBtn { icon: o.icon; tip: o.text; bad: o.bad; enabled: !o.off; width: 28px; height: 28px; clicked => { root.send(o.id); } }
+                if o.kind == "plus" || o.kind == "num": Plus { o: o; }
+            }
+            if root.r.kind == "nav" && root.r.value == "" && root.r.opts.length == 0: VerticalLayout { alignment: center; Icon { size: Theme.fluent ? 12px : 18px; text: Icons.chevron-right; color: Theme.fluent ? Theme.text : Theme.text3; } }
+        }
+    }
+    if r.kind == "switch": tap := Frame {
+        raised: root.raised;
+        r: root.r;
+        opacity: root.r.off ? 0.5 : 1;
+        accessible-role: switch;
+        accessible-checked: root.r.on;
+        clicked => { root.send(root.r.on ? "0" : "1"); }
+        Line {
+            r: root.r;
+            if Theme.fluent: T { text: root.r.on ? L.t("Вкл.", "On") : L.t("Откл.", "Off"); }
+            VerticalLayout { alignment: center; Switch { on: root.r.on; hot: tap.hot; down: tap.down; } }
+        }
+    }
+    if r.kind == "pick": drop := Frame {
+        raised: root.raised;
+        r: root.r;
+        opacity: root.r.off ? 0.5 : 1;
+        property <length> box: root.room > 520px ? 240px : 160px;
+        clicked => { Pop.show(root.id, root.r.opts, self.absolute-position.x + self.width - 14px, self.absolute-position.y + self.height - (Theme.fluent ? 10px : 6px), Theme.fluent ? self.box : 180px); }
+        Line {
+            r: root.r;
+            if Theme.fluent: VerticalLayout { alignment: center; Combo { width: drop.box; text: root.r.value; hot: drop.hot; down: drop.down; } }
+            if !Theme.fluent: T { text: root.r.value; color: Theme.text2; max-width: 280px; }
+            if !Theme.fluent: VerticalLayout { alignment: center; Icon { text: Icons.expand-more; color: Theme.text3; } }
+        }
+    }
+    if r.kind == "seg": frame := Frame {
+        raised: root.raised;
+        r: root.r;
+        taps: false;
+        opacity: root.r.off ? 0.5 : 1;
+        property <bool> wide: root.room > 520px;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 14px;
+            padding-top: (Theme.fluent ? 13px : 10px) + Theme.skip(root.r.first);
+            padding-bottom: Theme.fluent ? 13px : 10px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                horizontal-stretch: 1;
+                Words { r: root.r; }
+                if !frame.wide: Seg { opts: root.r.opts; at: root.r.at; enabled: !root.r.off; picked(i) => { root.send(root.r.opts[i].id); } }
+            }
+            if frame.wide: VerticalLayout {
+                alignment: center;
+                Seg { opts: root.r.opts; at: root.r.at; enabled: !root.r.off; picked(i) => { root.send(root.r.opts[i].id); } }
+            }
+        }
+    }
+    if r.kind == "segs": VerticalLayout {
+        spacing: 8px;
+        Seg { opts: root.r.opts; at: root.r.at; enabled: !root.r.off; opacity: root.r.off ? 0.5 : 1; picked(i) => { root.send(root.r.opts[i].id); } }
+        if root.r.sub != "": HorizontalLayout { padding-left: Theme.fluent ? 2px : 4px; T { text: root.r.sub; font-size: 12px; color: Theme.text2; wrap: word-wrap; overflow: clip; } }
+    }
+    if r.kind == "steps": Frame {
+        raised: root.raised;
+        r: root.r;
+        taps: false;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 14px;
+            padding-top: (Theme.fluent ? 18px : 6px) + Theme.skip(root.r.first);
+            padding-bottom: Theme.fluent ? 18px : 6px;
+            spacing: 14px;
+            Words { r: root.r; }
+            VerticalLayout { alignment: center; slide := Steps { width: max(120px, min(220px, root.room - 230px)); count: root.r.opts.length; at: root.r.at; picked(i) => { root.send(root.r.opts[i].id); } moved(i) => { if (root.r.on) { root.send(root.r.opts[i].id); } } } }
+            T { width: 52px; text: root.r.opts[slide.shown].text; color: Theme.text2; horizontal-alignment: right; }
+        }
+    }
+    if r.kind == "chips": VerticalLayout {
+        padding-top: root.r.at > 1 ? 12px : 3px;
+        padding-bottom: 5px;
+        FlexboxLayout {
+            spacing: root.r.at > 0 ? 8px : 6px;
+            for o in root.r.opts: Chip { text: o.text; icon: o.icon; on: o.on; big: root.r.at > 0; add: o.kind == "add"; enabled: !root.r.off && !o.off; removable: o.kind == "x"; clicked => { root.send(o.id); } removed => { root.send("x:" + o.id); } }
+        }
+    }
+    if r.kind == "swatches": FlexboxLayout {
+        spacing: 8px;
+        padding-top: 10px;
+        padding-bottom: 5px;
+        for o in root.r.opts: Press {
+            width: 32px;
+            height: 32px;
+            border-radius: o.icon == "" ? 16px : Theme.fluent ? Theme.radius : 10px;
+            ring: self.border-radius;
+            label: o.text;
+            background: o.icon == "" ? o.color : o.on ? Theme.accent : self.hot ? Theme.sel.mix(Theme.text, 0.92) : Theme.sel;
+            animate background { duration: Motion.short; easing: Motion.fade; }
+            clicked => { root.send(o.id); }
+            if o.icon != "": Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; text: o.icon; color: o.on ? Theme.on-accent : Theme.text2; }
+            if o.on && o.icon == "": Rectangle { x: 11px; y: 11px; width: 10px; height: 10px; border-radius: 5px; background: Theme.bg; }
+        }
+    }
+    if r.kind == "btns": VerticalLayout {
+        padding-top: 5px;
+        padding-bottom: 5px;
+        FlexboxLayout {
+            spacing: 8px;
+            alignment: root.r.on ? center : start;
+            for o in root.r.opts: Btn { text: o.text; icon: o.icon; kind: o.kind; enabled: !o.off; clicked => { root.send(o.id); } }
+        }
+    }
+    if r.kind == "field" || r.kind == "area" || r.kind == "secret": VerticalLayout {
+        padding-top: 4px;
+        padding-bottom: 6px;
+        spacing: 6px;
+        if root.r.title != "": T { text: root.r.title; font-size: Theme.fluent ? Theme.size : 12px; color: Theme.fluent ? Theme.text : Theme.text2; }
+        Input {
+            multi: root.r.kind == "area";
+            secret: root.r.kind == "secret";
+            height: root.r.kind == "area" ? (root.r.at > 0 ? root.r.at * 1px : 150px) : 34px;
+            mono: root.r.kind == "area" && root.r.tone != 5;
+            icon: root.r.icon;
+            clear: root.r.icon != "";
+            label: root.r.title;
+            hint: root.r.sub;
+            value: root.r.value;
+            bad: root.r.bad;
+            auto-focus: root.r.on;
+            edited(t) => { S.act(root.id, t); }
+            accepted => { S.act(root.scope + "enter", ""); }
+        }
+        if root.r.note != "": T { text: root.r.note; font-size: 12px; color: root.r.bad ? Theme.bad : Theme.text2; wrap: word-wrap; overflow: clip; }
+    }
+    if r.kind == "image": HorizontalLayout {
+        alignment: center;
+        padding-top: 6px;
+        padding-bottom: 10px;
+        Rectangle { width: 264px; height: 264px; border-radius: 12px; background: white; Image { x: 12px; y: 12px; width: 240px; height: 240px; source: root.r.flag; image-rendering: pixelated; } }
+    }
+    if r.kind == "bar": VerticalLayout { padding-top: 8px; padding-bottom: 8px; Bar { value: root.r.at / 1000; } }
+    if r.kind == "wait": HorizontalLayout { alignment: center; spacing: 10px; padding: 14px; VerticalLayout { alignment: center; Spinner { } } if root.r.title != "": T { text: root.r.title; color: Theme.text2; } }
+    if r.kind == "gauge": VerticalLayout {
+        padding-top: 10px;
+        padding-bottom: 14px;
+        spacing: 6px;
+        T { text: root.r.value; font-size: 44px; font-weight: 600; horizontal-alignment: center; }
+        T { text: root.r.title; color: Theme.text2; horizontal-alignment: center; }
+        HorizontalLayout { alignment: center; padding-top: 8px; Bar { width: 220px; value: root.r.at / 1000; opacity: root.r.on ? 1 : 0; } }
+    }
+    if r.kind == "stats": HorizontalLayout {
+        spacing: 8px;
+        padding-bottom: 10px;
+        for o in root.r.opts: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: Theme.section;
+            border-width: Theme.fluent ? 1px : 0px;
+            border-color: Theme.line;
+            background: root.raised ? Theme.fill : Theme.tile;
+            VerticalLayout { padding: 11px; spacing: 3px; T { text: o.text; font-size: 12px; color: Theme.text2; horizontal-alignment: center; } T { text: o.sub; font-size: 16px; font-weight: 600; horizontal-alignment: center; } }
+        }
+    }
+    if r.kind == "hue": VerticalLayout {
+        padding-top: 6px;
+        padding-bottom: 8px;
+        Rectangle {
+            height: Theme.fluent ? 24px : 44px;
+            if !Theme.fluent: Rectangle { x: (parent.width - 24px) * root.r.at / 359 + 4px; y: 0px; width: 16px; height: 44px; z: 1; background: root.raised ? Theme.menu : Theme.bg; Rectangle { x: 6px; width: 4px; border-radius: 2px; background: Theme.text; } }
+            Rectangle { y: Theme.fluent ? 0px : 14px; height: Theme.fluent ? 24px : 16px;
+            border-radius: self.height / 2;
+            background: @linear-gradient(90deg, #e8505b 0%, #d9a441 17%, #6fbf4b 33%, #3fbfb0 50%, #4f86e8 67%, #b05ae0 83%, #e8505b 100%);
+            }
+            if Theme.fluent: Rectangle { x: (parent.width - 24px) * root.r.at / 359; width: 24px; height: 24px; border-radius: 12px; border-width: 3px; border-color: white; background: transparent; }
+            TouchArea {
+                function put() { root.send(round(max(0, min(1, (self.mouse-x - 12px) / (self.width - 24px))) * 359)); }
+                mouse-cursor: Theme.hand;
+                pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { self.put(); } }
+                moved => { if (self.pressed) { self.put(); } }
+            }
+        }
+    }
+}
+
+export component Rows inherits Scroll {
+    in property <[Row]> rows;
+    in property <string> scope;
+    in property <length> limit: 680px;
+    in property <length> pad: 24px;
+    in property <bool> lead;
+    in property <int> key;
+    property <bool> fresh: true;
+    changed key => { root.fresh = true; }
+    Timer { interval: 350ms; running: root.fresh; triggered => { root.fresh = false; } }
+    property <length> room: min(root.limit, root.width - 2 * root.pad);
+    out property <length> tall: box.preferred-height;
+    content-width: root.width;
+    content-height: root.tall;
+    box := VerticalLayout {
+        x: root.lead ? root.pad : (root.width - root.room) / 2;
+        width: root.room;
+        padding-bottom: 24px;
+        alignment: start;
+        for r[i] in root.rows: Grow {
+            on: !r.gone;
+            fresh: !root.fresh;
+            RowView { r: r; nth: i; scope: root.scope; room: root.room; }
+        }
+    }
+    property <bool> mine: Drag.id != "" && Drag.id == root.scope + root.rows[Drag.nth].id;
+    property <length> lift: Drag.mouse - Drag.grab - box.absolute-position.y;
+    animate lift { duration: Drag.landing ? Motion.short : 0ms; easing: Motion.glide; }
+    property <int> pull: !root.mine || Drag.landing ? 0 : Drag.mouse < root.absolute-position.y + 36px ? 1 : Drag.mouse > root.absolute-position.y + root.height - 36px ? -1 : 0;
+    Timer { interval: 16ms; running: root.pull != 0; triggered => { root.content-y = min(0px, max(min(0px, root.visible-height - root.content-height), root.content-y + root.pull * 6px)); } }
+    if root.mine: Rectangle {
+        x: box.x;
+        y: root.lift;
+        width: root.room;
+        height: ghost.preferred-height;
+        Shade { width: 100%; height: 100%; radius: Theme.section; }
+        Rectangle { visible: Theme.fluent; border-radius: Theme.radius; background: Theme.menu; }
+        ghost := RowView { width: 100%; r: root.rows[Drag.nth]; ghost: true; scope: root.scope; room: root.room; }
+    }
+}
+
+export component LongRows inherits Rectangle {
+    in property <[Row]> rows;
+    in property <string> scope;
+    in property <length> pad: 24px;
+    list := ListView {
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: Theme.fluent ? as-needed : always-off;
+        for r in root.rows: HorizontalLayout { padding-left: root.pad; padding-right: root.pad; RowView { r: r; scope: root.scope; room: root.width - 2 * root.pad; } }
+    }
+    Rail { x: root.width - self.width; at <=> list.content-y; view: list.visible-height; whole: list.content-height; }
+}

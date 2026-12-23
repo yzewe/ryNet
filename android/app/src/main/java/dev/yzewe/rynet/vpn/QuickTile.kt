@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -17,6 +16,7 @@ import dev.yzewe.rynet.data.Status
 import dev.yzewe.rynet.data.Subs
 import dev.yzewe.rynet.data.VpnState
 import dev.yzewe.rynet.ui.HomeActivity
+import java.io.File
 
 open class QuickTile : TileService() {
     private val receiver = object : BroadcastReceiver() {
@@ -24,9 +24,19 @@ open class QuickTile : TileService() {
     }
     private var listening = false
 
+    override fun onTileAdded() = mark(true)
+
+    override fun onTileRemoved() = mark(false)
+
+    private fun mark(added: Boolean) {
+        runCatching { marker(this).let { if (added) it.createNewFile() else it.delete() } }
+    }
+
     override fun onStartListening() {
+        mark(true)
         ContextCompat.registerReceiver(this, receiver, IntentFilter(VpnState.ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
         listening = true
+        RynetService.settle(this)
         render(VpnState.load(this))
     }
 
@@ -36,8 +46,9 @@ open class QuickTile : TileService() {
     }
 
     override fun onClick() {
+        RynetService.settle(this)
         val state = VpnState.load(this)
-        if (state.status == Status.On || state.status == Status.Connecting) {
+        if (state.status.active) {
             RynetService.disconnect(this, "tile")
             render(VpnState(Status.Off))
             return
@@ -77,5 +88,11 @@ open class QuickTile : TileService() {
             }
         }
         tile.updateTile()
+    }
+
+    companion object {
+        private fun marker(ctx: Context) = File(ctx.filesDir, "tile")
+
+        fun added(ctx: Context): Boolean = marker(ctx).exists()
     }
 }

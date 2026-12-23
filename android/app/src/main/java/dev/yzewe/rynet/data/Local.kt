@@ -86,7 +86,8 @@ object Local {
             if (at >= 0) at.also { all[it] = e } else all.size.also { all.add(e) }
         }
         val sub = save(ctx, all)!!
-        Geo.update(ctx, JSONArray(all).toString() + "\n" + Settings.load(ctx).effectiveRules())
+        val lists = Subs.Extras.run.submit { runCatching { Geo.update(ctx, sequenceOf(JSONArray(all).toString())) } }
+        if (found.any { it is JSONObject }) runCatching { lists.get(Subs.EXTRAS_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
         return sub to touched.distinct()
     }
 

@@ -7,8 +7,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -16,11 +19,14 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private fun cellHash(i: Int, j: Int): Float {
     var h = i * 374761393 + j * 668265263
@@ -45,9 +51,10 @@ class DotFieldState {
     internal var fy = 0f
     internal var pressed = false
     internal var pressAt = 0L
-    internal var lens = 0f
+    internal val touches = mutableIntStateOf(0)
 
     fun ripple(x: Float, y: Float, power: Float = 1f, now: Long = android.os.SystemClock.uptimeMillis()) {
+        touches.intValue++
         val last = ripples.lastOrNull()
         if (last != null && now - last.born < 90 && (last.x - x) * (last.x - x) + (last.y - y) * (last.y - y) < 2500f) return
         val live = ripples.filter { it.dying == 0L }
@@ -60,6 +67,11 @@ private const val MAX_RIPPLES = 5
 private const val DYING_MS = 420f
 private const val RIPPLE_MS = 1800L
 private const val HOLD_MS = 280L
+private const val IDLE_MS = 30L
+private const val REST_MS = 8000f
+private const val RISE_MS = 110f
+private const val FALL_MS = 520f
+private const val TRAIL_MS = 1300f
 
 private class FieldCache {
     var width = -1f
@@ -67,6 +79,59 @@ private class FieldCache {
     var cols = 0
     var u = FloatArray(0)
     var edge = FloatArray(0)
+    var step = 0f
+    var first = 0
+    var heat = FloatArray(0)
+    var swell = FloatArray(0)
+    var pullX = FloatArray(0)
+    var pullY = FloatArray(0)
+    var warm = false
+    private var lastX = 0f
+    private var lastY = 0f
+    private var held = false
+
+    fun stir(state: DotFieldState, reach: Float, dt: Float) {
+        val pressed = state.pressed
+        if (!pressed && !warm) {
+            held = false
+            return
+        }
+        val x0 = if (held) lastX else state.fx
+        val y0 = if (held) lastY else state.fy
+        val sx = state.fx - x0
+        val sy = state.fy - y0
+        val path = sx * sx + sy * sy
+        lastX = state.fx
+        lastY = state.fy
+        held = pressed
+        val rise = 1f - exp(-dt / RISE_MS)
+        val fall = 1f - exp(-dt / FALL_MS)
+        var top = 0f
+        for (k in first * cols until swell.size) {
+            var f = 0f
+            var dx = 0f
+            var dy = 0f
+            if (pressed) {
+                val x = k % cols * step + step / 2 - x0
+                val y = k / cols * step + step / 2 - y0
+                val a = if (path > 0f) ((x * sx + y * sy) / path).coerceIn(0f, 1f) else 0f
+                dx = x - a * sx
+                dy = y - a * sy
+                val d = sqrt(dx * dx + dy * dy)
+                if (d < reach) {
+                    val f0 = 1f - d / reach
+                    f = f0 * f0 * (3f - 2f * f0)
+                }
+            }
+            heat[k] = maxOf(f, heat[k] - dt / TRAIL_MS)
+            swell[k] += (heat[k] - swell[k]) * rise
+            val gain = if (f > 0f) rise else fall
+            pullX[k] += (dx * 0.22f * f - pullX[k]) * gain
+            pullY[k] += (dy * 0.22f * f - pullY[k]) * gain
+            top = maxOf(top, heat[k], swell[k])
+        }
+        warm = top > 0.01f
+    }
 }
 
 fun Modifier.dotTouches(state: DotFieldState): Modifier = pointerInput(state) {
@@ -95,26 +160,42 @@ fun Modifier.dotTouches(state: DotFieldState): Modifier = pointerInput(state) {
 fun rememberDotFieldState() = remember { DotFieldState() }
 
 @Composable
-fun DotField(state: DotFieldState, modifier: Modifier = Modifier, height: Float = 0.42f) {
+fun DotField(state: DotFieldState, modifier: Modifier = Modifier, height: () -> Float = { 0.42f }) {
     val c = MaterialTheme.colorScheme
     val reveal = remember { Animatable(0f) }
     val now = remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
     val cache = remember { FieldCache() }
-    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(2300, easing = FastOutSlowInEasing)) }
+    val reach = with(LocalDensity.current) { 84.dp.toPx() }
     LaunchedEffect(Unit) {
+        snapshotFlow { height() > 0f }.first { it }
+        reveal.animateTo(1f, tween(2300, easing = FastOutSlowInEasing))
+    }
+    val wave = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(reach) {
         var last = android.os.SystemClock.uptimeMillis()
+        var idle = 0f
         while (true) {
+            snapshotFlow { height() > 0f }.first { it }
+            if (state.pressed || cache.warm || state.ripples.isNotEmpty() || reveal.value < 1f) {
+                idle = 0f
+            } else if (idle < REST_MS) {
+                delay(IDLE_MS)
+            } else {
+                val seen = state.touches.intValue
+                snapshotFlow { state.touches.intValue }.first { it != seen }
+                idle = 0f
+            }
             withFrameMillis { }
             val t = android.os.SystemClock.uptimeMillis()
             val dt = (t - last).coerceIn(0L, 100L).toFloat()
             last = t
-            val target = if (state.pressed) 1f else 0f
-            state.lens += (target - state.lens) * (1f - exp(-dt / if (state.pressed) 70f else 220f))
+            idle += dt
+            wave.floatValue = (wave.floatValue + dt / 5200f * ((REST_MS - idle) / 1500f).coerceIn(0f, 1f)) % 1f
+            cache.stir(state, reach, dt)
             state.ripples.removeAll { t - it.born > RIPPLE_MS || it.dying != 0L && t - it.dying > DYING_MS }
             now.longValue = t
         }
     }
-    val start = remember { android.os.SystemClock.uptimeMillis() }
     Canvas(modifier) {
         val step = 9.dp.toPx()
         val maxR = step * 0.4f
@@ -129,21 +210,25 @@ fun DotField(state: DotFieldState, modifier: Modifier = Modifier, height: Float 
                 val u = cache.u[i]
                 0.72f + 0.1f * sin(u * 7.3f + 0.6f) + 0.06f * sin(u * 17.1f + 2.1f)
             }
+            cache.step = step
+            val cells = cache.cols * ((h / step).toInt() + 1)
+            cache.heat = FloatArray(cells)
+            cache.swell = FloatArray(cells)
+            cache.pullX = FloatArray(cells)
+            cache.pullY = FloatArray(cells)
         }
         val cols = cache.cols
-        val fieldH = h * height
+        val fieldH = h * height()
+        if (fieldH < step) return@Canvas
         val first = ((h - fieldH) / step).toInt().coerceAtLeast(0)
+        cache.first = first
         val rows = (h / step).toInt() + 1
         val t = now.longValue
         val r0 = reveal.value
-        val phase = ((t - start) % 5200L) / 5200f * 2f * PI.toFloat()
+        val phase = wave.floatValue * 2f * PI.toFloat()
         val ringSpeed = 0.55f * w / 1000f
         val ringWidth = 28.dp.toPx()
         val ringCut = ringWidth * 3f
-        val lensAmt = state.lens
-        val tx = state.fx
-        val ty = state.fy
-        val reach = 84.dp.toPx()
         val ripples = state.ripples.toTypedArray()
         val ages = FloatArray(ripples.size) { (t - ripples[it].born).toFloat() }
         val capR = step * 0.45f
@@ -180,25 +265,18 @@ fun DotField(state: DotFieldState, modifier: Modifier = Modifier, height: Float 
                     px += dx / d * push
                     py += dy / d * push
                 }
-                var lens = 1f
-                if (lensAmt > 0.01f) {
-                    val dx = x - tx
-                    val dy = y - ty
-                    val d = sqrt(dx * dx + dy * dy)
-                    if (d < reach) {
-                        val f0 = 1f - d / reach
-                        val f = f0 * f0 * (3f - 2f * f0) * lensAmt
-                        lens = 1f + 0.35f * f
-                        px += dx * 0.22f * f
-                        py += dy * 0.22f * f
-                        boost += 0.35f * f
-                    }
-                }
+                val k = j * cols + i
+                val swell = cache.swell[k]
+                val lens = 1f + 0.35f * swell
+                val trail = 0.45f * swell * (depth * 4f).coerceAtMost(1f)
+                px += cache.pullX[k]
+                py += cache.pullY[k]
+                boost += 0.35f * swell
                 val wave = 1f + 0.2f * sin(phase + v * 7f - u * 3f) * depth
                 val base = (0.3f + 0.7f * depth) * depth
-                val r = (maxR * (base + boost * depth).coerceAtMost(1.2f) * lens * appear * wave).coerceAtMost(capR)
+                val r = (maxR * ((base + boost * depth).coerceAtMost(1.2f) * lens + trail) * appear * wave).coerceAtMost(capR)
                 if (r < 0.35f) continue
-                val alpha = (0.4f + 0.32f * depth + boost * depth * 0.35f).coerceAtMost(0.9f)
+                val alpha = (0.4f + 0.32f * depth + boost * depth * 0.35f + 0.25f * swell).coerceAtMost(0.9f)
                 drawCircle(lerp(left, right, u).copy(alpha = alpha), r, Offset(x + px, y + py))
             }
         }

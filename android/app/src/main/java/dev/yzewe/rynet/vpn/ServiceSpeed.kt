@@ -1,68 +1,18 @@
 package dev.yzewe.rynet.vpn
 
-import android.app.AlarmManager
-import android.app.KeyguardManager
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
-import android.net.IpPrefix
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
-import android.net.VpnService
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.os.ParcelFileDescriptor
-import android.os.PowerManager
 import android.os.SystemClock
-import dev.yzewe.rynet.Lang
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.core.CaRoots
 import dev.yzewe.rynet.core.Native
-import dev.yzewe.rynet.core.PingSink
 import dev.yzewe.rynet.core.SpeedSink
-import dev.yzewe.rynet.data.AppIcon
-import dev.yzewe.rynet.data.AutoSelect
-import dev.yzewe.rynet.data.AutoState
-import dev.yzewe.rynet.data.CoreProc
-import dev.yzewe.rynet.data.CoreStats
-import dev.yzewe.rynet.data.Countries
-import dev.yzewe.rynet.data.Diag
-import dev.yzewe.rynet.data.Geo
-import dev.yzewe.rynet.data.GeoDat
-import dev.yzewe.rynet.data.Local
-import dev.yzewe.rynet.data.NetMode
-import dev.yzewe.rynet.data.PingMode
-import dev.yzewe.rynet.data.Pings
-import dev.yzewe.rynet.data.Profile
-import dev.yzewe.rynet.data.Reports
 import dev.yzewe.rynet.data.Selection
 import dev.yzewe.rynet.data.Settings
 import dev.yzewe.rynet.data.SpeedResult
 import dev.yzewe.rynet.data.SpeedRun
 import dev.yzewe.rynet.data.SpeedTest
-import dev.yzewe.rynet.data.Status
-import dev.yzewe.rynet.data.Store
 import dev.yzewe.rynet.data.Subs
-import dev.yzewe.rynet.data.Subscription
-import dev.yzewe.rynet.data.TunRoutes
 import dev.yzewe.rynet.data.Tune
-import dev.yzewe.rynet.data.VpnState
-import dev.yzewe.rynet.data.WhitelistMode
 import dev.yzewe.rynet.data.byRemarks
-import dev.yzewe.rynet.ui.HomeActivity
-import dev.yzewe.rynet.ui.Seed
-import java.net.Inet4Address
-import java.net.InetAddress
-import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun RynetService.speedtest(sel: Selection, startId: Int) {
@@ -76,10 +26,10 @@ internal fun RynetService.speedtest(sel: Selection, startId: Int) {
         val samples = ArrayList<Double>()
         var shownAt = 0L
         try {
-            val config = Subs.body(this, sel.sub) ?: error(getString(R.string.vpn_no_subscription))
-            val profile = Subscription.parse(config).byRemarks(sel.profile) ?: error(getString(R.string.vpn_no_server_named, sel.profile))
+            val file = subFile(sel.sub)
+            val profile = Subs.servers(this, sel.sub).byRemarks(sel.profile) ?: error(getString(R.string.vpn_no_server_named, sel.profile))
             val settings = Settings.load(this)
-            if (synchronized(lock) { tun != null || handle != 0L }) {
+            if (tunnelUp()) {
                 val hosts = profile.hosts + (Tune.entry(this, settings, sel)?.hosts ?: emptyList())
                 Native.addHosts(resolveHosts(hosts.distinct()).toString())
             }
@@ -118,8 +68,8 @@ internal fun RynetService.speedtest(sel: Selection, startId: Int) {
             }
             val json = JSONObject(
                 Native.speedtest(
-                    if (handle != 0L) this else null,
-                    config,
+                    autoService(),
+                    file,
                     sel.profile,
                     Tune.json(this, settings, chain = true, exit = sel, servers = false).toString(),
                     sink

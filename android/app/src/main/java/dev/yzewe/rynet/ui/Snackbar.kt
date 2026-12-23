@@ -2,10 +2,6 @@
 
 package dev.yzewe.rynet.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,19 +36,14 @@ import kotlinx.coroutines.delay
 class Snackbars {
     internal var current by mutableStateOf<Msg?>(null)
 
-    internal data class Msg(@StringRes val title: Int, val body: String, val copy: Boolean = true, val id: Long = System.nanoTime())
+    internal data class Msg(val body: String, val copy: Boolean = true, val id: Long = System.nanoTime())
 
-    fun error(body: String) = show(R.string.snackbar_error, body)
-
-    fun warn(body: String) {
-        current = Msg(R.string.snackbar_error, body, copy = false)
+    fun error(body: String) {
+        current = Msg(body)
     }
 
     fun notice(body: String) {
-        current = Msg(R.string.snackbar_done, body, copy = false)
-    }
-    fun show(@StringRes title: Int, body: String) {
-        current = Msg(title, body)
+        current = Msg(body, copy = false)
     }
 }
 
@@ -95,7 +86,7 @@ fun BoxScope.SnackbarHost(s: Snackbars) {
                     {
                         TextButton(
                             onClick = hapticOnClick {
-                                copy(ctx, m.body)
+                                ctx.copyText(m.body)
                                 visible = false
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor)
@@ -111,7 +102,3 @@ fun BoxScope.SnackbarHost(s: Snackbars) {
 }
 
 private const val EXIT = 200
-
-private fun copy(ctx: Context, text: String) {
-    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText("ryNet", text))
-}

@@ -78,11 +78,22 @@ object Plugins {
 
     private fun call(op: String, arg: JSONObject = JSONObject(), bytes: ByteArray? = null): String = Native.plugins(op, arg.toString(), bytes)
 
-    fun init(ctx: Context): List<String> = runCatching {
-        val arg = JSONObject().put("dir", dir(ctx).path)
-        sealKey(ctx)?.let { arg.put("key", it) }
-        JSONObject(call("init", arg)).optJSONArray("errors").strings()
-    }.getOrElse { listOf(it.message.orEmpty()) }
+    @Volatile private var ready = false
+
+    private fun installed(ctx: Context): Boolean = dir(ctx).list().orEmpty().any { !it.startsWith(".") }
+
+    fun init(ctx: Context, installing: Boolean = false): List<String> {
+        if (!installing && !ready && !installed(ctx)) return emptyList()
+        return runCatching {
+            val arg = JSONObject().put("dir", dir(ctx).path)
+            sealKey(ctx)?.let { arg.put("key", it) }
+            JSONObject(call("init", arg)).optJSONArray("errors").strings()
+        }.getOrElse { listOf(it.message.orEmpty()) }.also { ready = true }
+    }
+
+    fun ensure(ctx: Context) {
+        if (!ready) init(ctx)
+    }
 
     private const val KEY_ALIAS = "rynet-plugins"
 
@@ -114,7 +125,7 @@ object Plugins {
             tmp.renameTo(file)
             k
         }
-        raw.joinToString("") { "%02x".format(it) }
+        raw.hex()
     }.getOrNull()
 
     const val SERVERS_SCHEME = "plugin://"
@@ -230,8 +241,4 @@ object Plugins {
             o.optJSONArray("secrets").strings(),
         )
     }
-
-    private fun JSONArray?.strings(): List<String> = this?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
-
-    private fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
 }

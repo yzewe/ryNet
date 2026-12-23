@@ -75,3 +75,22 @@ fun Modifier.remoteField(shape: Shape = MaterialTheme.shapes.medium): Modifier {
             }
         }
 }
+
+@Composable
+fun Modifier.remoteFirst(): Modifier {
+    val ctx = LocalContext.current
+    if (!remember(ctx) { isTv(ctx) }) return this
+    val focus = remember { FocusRequester() }
+    RemoteStart(focus)
+    return focusRequester(focus)
+}
+
+@Composable
+internal fun RemoteStart(focus: FocusRequester) {
+    val ctx = LocalContext.current
+    if (!remember(ctx) { isTv(ctx) }) return
+    LaunchedEffect(focus) {
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { focus.requestFocus() }
+    }
+}

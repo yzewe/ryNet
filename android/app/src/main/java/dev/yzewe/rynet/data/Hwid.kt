@@ -14,7 +14,7 @@ object Hwid {
 
     fun current(ctx: Context): String = Settings.load(ctx).hwid.trim().ifEmpty { default(ctx) }
 
-    fun random(): String = ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    fun random(): String = ByteArray(8).also { SecureRandom().nextBytes(it) }.hex()
 
     fun cleartext(url: java.net.URL): Boolean = url.protocol.equals("http", ignoreCase = true)
 

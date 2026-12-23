@@ -40,7 +40,7 @@ impl Range {
     }
 
     pub fn pick(&self) -> u32 {
-        if self.0 == self.1 { self.0 } else { self.0 + (sdk::random_u32() % (self.1 - self.0 + 1)) }
+        sdk::random_range(self.0, self.1)
     }
 }
 
@@ -72,7 +72,7 @@ pub fn parse_tags(s: &str) -> Result<Vec<Tag>, String> {
                 if h.is_empty() || h.len() % 2 != 0 {
                     return Err("<b> needs an even hex string".into());
                 }
-                Tag::Bytes(hex(h).ok_or("<b> is not hex")?)
+                Tag::Bytes(sdk::unhex(h).ok_or("<b> is not hex")?)
             }
             "r" => Tag::Rand(n()?),
             "rc" => Tag::Chars(n()?),
@@ -84,13 +84,6 @@ pub fn parse_tags(s: &str) -> Result<Vec<Tag>, String> {
         rest = &rest[end + 1..];
     }
     Ok(out)
-}
-
-pub fn hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
-        return None;
-    }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
 fn build(tags: &[Tag]) -> Vec<u8> {
@@ -184,6 +177,12 @@ impl Obf {
         }
     }
 
+    fn mask(&self, p: &mut [u8], pad: usize, ks: &mut [u8]) {
+        let (salt, body) = p.split_at_mut(pad);
+        self.keystream(salt, ks);
+        body.iter_mut().zip(ks).for_each(|(b, k)| *b ^= *k);
+    }
+
     pub fn stamp(&self, m: Msg, msg: &mut [u8]) {
         msg[..4].copy_from_slice(&self.type_bytes(m));
     }
@@ -194,10 +193,7 @@ impl Obf {
         sdk::random(&mut out);
         out.extend_from_slice(msg);
         if self.hp.is_some() {
-            let (salt, body) = out.split_at_mut(pad);
-            let mut ks = vec![0u8; body.len()];
-            self.keystream(salt, &mut ks);
-            body.iter_mut().zip(ks).for_each(|(b, k)| *b ^= k);
+            self.mask(&mut out, pad, &mut vec![0u8; msg.len()]);
         }
         if self.trailers && out.len() < TRAILER_WINDOW {
             let n = sdk::random_u32() as usize % (TRAILER_WINDOW - out.len());
@@ -219,14 +215,9 @@ impl Obf {
     }
 
     pub fn protect_data(&self, p: &mut [u8]) {
-        if self.hp.is_none() {
-            return;
+        if self.hp.is_some() {
+            self.mask(p, self.pad[3], &mut [0u8; DATA_HEAD]);
         }
-        let pad = self.pad[3];
-        let (salt, rest) = p.split_at_mut(pad);
-        let mut ks = [0u8; DATA_HEAD];
-        self.keystream(salt, &mut ks);
-        rest[..DATA_HEAD].iter_mut().zip(ks).for_each(|(b, k)| *b ^= k);
     }
 
     pub fn classify<'a>(&self, p: &'a mut [u8]) -> Option<(Msg, &'a mut [u8])> {
@@ -248,10 +239,7 @@ impl Obf {
             let fits = p.len() == pad + len || (self.trailers && p.len() > pad + len);
             if fits && self.head[m as usize].contains(ty(p, pad)) {
                 if self.hp.is_some() {
-                    let mut ks = vec![0u8; len];
-                    let (salt, body) = p.split_at_mut(pad);
-                    self.keystream(salt, &mut ks);
-                    body[..len].iter_mut().zip(ks).for_each(|(b, k)| *b ^= k);
+                    self.mask(p, pad, &mut vec![0u8; len]);
                 }
                 return Some((m, &mut p[pad..pad + len]));
             }
@@ -259,10 +247,7 @@ impl Obf {
         let pad = self.pad[3];
         if p.len() >= pad + DATA_MIN && self.head[3].contains(ty(p, pad)) {
             if self.hp.is_some() {
-                let mut ks = [0u8; DATA_HEAD];
-                let (salt, body) = p.split_at_mut(pad);
-                self.keystream(salt, &mut ks);
-                body[..DATA_HEAD].iter_mut().zip(ks).for_each(|(b, k)| *b ^= k);
+                self.mask(p, pad, &mut [0u8; DATA_HEAD]);
             }
             return Some((Msg::Data, &mut p[pad..]));
         }

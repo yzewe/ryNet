@@ -2,53 +2,30 @@
 
 package dev.yzewe.rynet.ui
 
-import android.content.Intent
-import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -57,100 +34,44 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ripple
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import dev.yzewe.rynet.R
-import dev.yzewe.rynet.data.Endpoints
-import dev.yzewe.rynet.data.Local
 import dev.yzewe.rynet.data.Pings
 import dev.yzewe.rynet.data.Profile
 import dev.yzewe.rynet.data.Section
 import dev.yzewe.rynet.data.ServerInfo
 import dev.yzewe.rynet.data.ServerSort
 import dev.yzewe.rynet.data.ServerView
-import dev.yzewe.rynet.data.Sub
 import dev.yzewe.rynet.data.Subscription
 import dev.yzewe.rynet.data.byRemarks
 import dev.yzewe.rynet.data.pinnedBy
 import java.text.Collator
 import java.util.IdentityHashMap
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun ServersSheet(
@@ -281,7 +202,7 @@ fun ServersContent(
     val found = remember(grouped, q) { search(grouped, q) }
     if (onFound != null) {
         LaunchedEffect(found, q) {
-            onFound(if (q.isEmpty()) null else found.flatMap { it.items }.filter { it.supported && !it.placeholder }.map { it.remarks })
+            onFound(if (q.isEmpty()) null else names(found))
         }
     }
     var picked by remember { mutableStateOf<String?>(null) }
@@ -347,15 +268,7 @@ fun ServersContent(
                     }
                 }
                 if (q.isNotEmpty() && sections.isEmpty()) {
-                    item(key = "none", span = { GridItemSpan(maxLineSpan) }, contentType = "none") {
-                        Text(
-                            stringResource(R.string.servers_nothing_found),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
-                        )
-                    }
+                    item(key = "none", span = { GridItemSpan(maxLineSpan) }, contentType = "none") { NothingFound() }
                 }
                 if (pinned.isNotEmpty()) {
                     item(key = "pinned", span = { GridItemSpan(maxLineSpan) }, contentType = "section") {
@@ -398,7 +311,7 @@ fun ServersContent(
                 PingFab(
                     if (pinging) progress.let { (d, t) -> if (t > 0) d.toFloat() / t else 0f } else null,
                     {
-                        if (pinging) onStopPing() else onPing(if (q.isEmpty()) null else found.flatMap { it.items }.filter { it.supported && !it.placeholder }.map { it.remarks })
+                        if (pinging) onStopPing() else onPing(if (q.isEmpty()) null else names(found))
                     },
                     Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = nav + 16.dp),
                     hide = fabHide
@@ -424,6 +337,19 @@ private fun PingWave(pinging: Boolean, progress: Pair<Int, Int>) {
         }
     }
 }
+
+@Composable
+internal fun NothingFound() {
+    Text(
+        stringResource(R.string.servers_nothing_found),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyLarge,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
+    )
+}
+
+private fun names(sections: List<Section>): List<String> = sections.flatMap { it.items }.filter { it.usable }.map { it.remarks }
 
 private fun norm(s: String) = s.lowercase().replace('ё', 'е')
 
@@ -552,13 +478,7 @@ private fun BalancerSheet(
                         accent = false,
                         enabled = !pinging,
                         container = MaterialTheme.colorScheme.inner,
-                        leading = {
-                            if (pinging) {
-                                LoadingIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.primary)
-                            } else {
-                                Icon(Glyph.Bolt, null, modifier = Modifier.size(20.dp))
-                            }
-                        }
+                        leading = { BusyIcon(pinging, Glyph.Bolt, 22.dp) }
                     )
                     if (b.remarks == connectedProfile && onDisconnect != null) {
                         PillButton(

@@ -17,12 +17,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -32,39 +33,29 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import dev.yzewe.rynet.R
 
 @Composable
@@ -76,10 +67,12 @@ fun PageScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     list: LazyListState = rememberLazyListState(),
     overlay: @Composable BoxScope.() -> Unit = {},
+    dots: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
     val contentFocus = remember { FocusRequester() }
-    val bg = MaterialTheme.colorScheme.page
+    val bg = pageColor()
+    val root = LocalPaneRoot.current
     var titleHeight by remember { mutableIntStateOf(0) }
     val collapsed by remember {
         derivedStateOf {
@@ -90,10 +83,13 @@ fun PageScaffold(
             }
         }
     }
-    TitleSnap(list) { titleHeight }
-    Box(Modifier.fillMaxSize()) {
+    if (!root) TitleSnap(list) { titleHeight }
+    if (!root && LocalPane.current) RemoteStart(contentFocus)
+    val field = if (dots) rememberDotFieldState() else null
+    Box(Modifier.fillMaxSize().then(if (field != null) Modifier.background(bg).dotTouches(field) else Modifier)) {
+        if (field != null) DotField(field, Modifier.fillMaxSize(), freeSpace(list))
         Scaffold(
-            containerColor = bg,
+            containerColor = if (field != null) Color.Transparent else bg,
             topBar = {
                 PageTopBar(
                     title,
@@ -101,7 +97,7 @@ fun PageScaffold(
                     onBack,
                     actions,
                     backModifier = Modifier.focusProperties { down = contentFocus },
-                    titleAlpha = { ((collapsed - 0.35f) / 0.4f).coerceIn(0f, 1f) }
+                    titleAlpha = { if (root) 1f else ((collapsed - 0.35f) / 0.4f).coerceIn(0f, 1f) }
                 )
             },
             floatingActionButton = floatingActionButton
@@ -112,7 +108,7 @@ fun PageScaffold(
                     modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding().focusRequester(contentFocus).focusGroup(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + bottom)
                 ) {
-                    item(key = "page-title") {
+                    if (!root) item(key = "page-title") {
                         Text(
                             title,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -132,12 +128,26 @@ fun PageScaffold(
 }
 
 @Composable
+private fun freeSpace(list: LazyListState): () -> Float {
+    val room by remember(list) {
+        derivedStateOf {
+            val info = list.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 }
+            val free = if (last == null) 0f else 1f - (last.offset + last.size - info.viewportStartOffset) / info.viewportSize.height.toFloat()
+            if (free < 0.14f) 0f else (free * 1.3f).coerceAtMost(0.3f)
+        }
+    }
+    val level by animateFloatAsState(room, MaterialTheme.motionScheme.slowSpatialSpec(), label = "dots")
+    return { level }
+}
+
+@Composable
 private fun TitleSnap(list: LazyListState, height: () -> Int) {
     LaunchedEffect(list) {
         snapshotFlow { Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
             .collect { (scrolling, index, offset) ->
                 val h = height()
-                if (scrolling || index != 0 || h <= 0 || offset <= 0 || offset >= h) return@collect
+                if (scrolling || index != 0 || h <= 0 || offset <= 0 || offset >= h || !list.canScrollForward) return@collect
                 val target = if (offset >= h / 2f) h else 0
                 runCatching { list.animateScrollBy((target - offset).toFloat(), tween(TITLE_SNAP_MS, easing = FastOutSlowInEasing)) }
             }
@@ -161,19 +171,22 @@ fun PageTopBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(c.page)
+            .background(pageColor())
+            .then(if (LocalPaneRoot.current) Modifier.wrapContentWidth().widthIn(max = 640.dp).fillMaxWidth() else Modifier)
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CircleBack(onBack, backModifier)
+        val root = LocalPaneRoot.current
+        if (!root) CircleBack(onBack, backModifier)
         Text(
             title,
             color = c.onSurface,
             style = PageType.bar,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 14.dp).weight(1f).then(titleModifier).graphicsLayer { alpha = titleAlpha?.invoke() ?: shown }
+            modifier = Modifier.padding(start = if (root) 0.dp else 14.dp).weight(1f).then(titleModifier).graphicsLayer { alpha = titleAlpha?.invoke() ?: shown }
         )
         Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
     }
@@ -187,7 +200,7 @@ fun CircleBack(onBack: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(48.dp)
-            .shadow(6.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.6f), spotColor = Color.Black.copy(alpha = 0.6f))
+            .raised(CircleShape)
             .remoteFocus(src, CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.card)

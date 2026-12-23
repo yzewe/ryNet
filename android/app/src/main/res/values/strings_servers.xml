@@ -215,6 +215,24 @@
     <string name="servers_services">Services</string>
     <string name="servers_services_count">%1$d of %2$d</string>
     <string name="servers_services_open">Available</string>
-    <string name="servers_services_blocked">Blocked in this region</string>
+    <string name="servers_services_blocked">Unavailable</string>
     <string name="servers_services_unknown">Could not check</string>
+    <string name="services_add">Add service</string>
+    <string name="services_own">Custom service</string>
+    <string name="services_add_own">Add</string>
+    <string name="services_added">Added</string>
+    <string name="services_none">No services selected</string>
+    <string name="services_none_text">The app won\'t check access to websites</string>
+    <string name="services_limit">You can select up to %1$d</string>
+    <string name="services_delete">Delete service?</string>
+    <string name="services_move">Change order</string>
+    <string name="services_up">Move up</string>
+    <string name="services_down">Move down</string>
+    <string name="services_address">Website address</string>
+    <string name="services_deny">Denial text</string>
+    <string name="services_deny_hint">If the page has this text, the service counts as unavailable</string>
+    <string name="services_checking">Checking…</string>
+    <string name="services_opens">Opens</string>
+    <string name="services_silent">No response</string>
+    <string name="services_via">Via “%1$s”</string>
 </resources>

@@ -2,6 +2,7 @@
     <string name="home_geo_missing">Russian site lists are not loaded: Russian sites go through the server for now</string>
     <string name="home_geo_loading">Downloading…</string>
     <string name="home_geo_download">Download</string>
+    <string name="rail_home">Home</string>
     <string name="home_speed">Speed</string>
     <string name="home_settings">Settings</string>
     <string name="home_no_response">The server does not respond</string>

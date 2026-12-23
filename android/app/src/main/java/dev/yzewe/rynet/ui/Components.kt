@@ -2,15 +2,18 @@
 
 package dev.yzewe.rynet.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,12 +31,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -47,6 +54,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -90,25 +98,26 @@ object Segments {
     val Inner: Dp @Composable get() = LocalSectionStyle.current.inner
 
     @Composable
-    fun shape(index: Int, count: Int): Shape = RoundedCornerShape(
-        topStart = if (index == 0) Outer else Inner,
-        topEnd = if (index == 0) Outer else Inner,
-        bottomStart = if (index == count - 1) Outer else Inner,
-        bottomEnd = if (index == count - 1) Outer else Inner
-    )
+    private fun edge(end: Boolean): Dp = if (end) Outer else Inner
 
     @Composable
-    fun row(index: Int, count: Int): Shape = RoundedCornerShape(
-        topStart = if (index == 0) Outer else Inner,
-        bottomStart = if (index == 0) Outer else Inner,
-        topEnd = if (index == count - 1) Outer else Inner,
-        bottomEnd = if (index == count - 1) Outer else Inner
-    )
+    fun shape(index: Int, count: Int): Shape {
+        val top = edge(index == 0)
+        val bottom = edge(index == count - 1)
+        return RoundedCornerShape(top, top, bottom, bottom)
+    }
+
+    @Composable
+    fun row(index: Int, count: Int): Shape {
+        val start = edge(index == 0)
+        val end = edge(index == count - 1)
+        return RoundedCornerShape(start, end, end, start)
+    }
 
     @Composable
     fun animated(index: Int, count: Int): Shape {
-        val top by androidx.compose.animation.core.animateDpAsState(if (index == 0) Outer else Inner, Springs.spatial(), label = "segTop")
-        val bottom by androidx.compose.animation.core.animateDpAsState(if (index == count - 1) Outer else Inner, Springs.spatial(), label = "segBottom")
+        val top by animateDpAsState(edge(index == 0), Springs.spatial(), label = "segTop")
+        val bottom by animateDpAsState(edge(index == count - 1), Springs.spatial(), label = "segBottom")
         return RoundedCornerShape(top.coerceAtLeast(0.dp), top.coerceAtLeast(0.dp), bottom.coerceAtLeast(0.dp), bottom.coerceAtLeast(0.dp))
     }
 }
@@ -132,7 +141,7 @@ fun CircleIconButton(
 ) {
     FilledIconButton(
         onClick = hapticOnClick(onClick = onClick),
-        modifier = modifier.minimumInteractiveComponentSize().then(if (raised) Modifier.shadow(6.dp, CircleShape, ambientColor = RaisedShade, spotColor = RaisedShade) else Modifier).size(size),
+        modifier = modifier.minimumInteractiveComponentSize().then(if (raised) Modifier.raised(CircleShape) else Modifier).size(size),
         shapes = IconButtonDefaults.shapes(),
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = container, contentColor = tint)
     ) {
@@ -210,7 +219,14 @@ fun Chip(
 @Composable
 fun navBottom(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-internal val RaisedShade = Color.Black.copy(alpha = 0.6f)
+private val RaisedShade = Color.Black.copy(alpha = 0.6f)
+
+internal fun Modifier.raised(shape: Shape, elevation: Dp = 6.dp): Modifier = shadow(elevation, shape, ambientColor = RaisedShade, spotColor = RaisedShade)
+
+@Composable
+internal fun BusyIcon(busy: Boolean, icon: ImageVector, busySize: Dp = 20.dp) {
+    if (busy) LoadingIndicator(Modifier.size(busySize), color = MaterialTheme.colorScheme.primary) else Icon(icon, null, modifier = Modifier.size(20.dp))
+}
 
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.Scrim(visible: Boolean, onDismiss: (() -> Unit)? = null) {
@@ -225,5 +241,43 @@ internal fun androidx.compose.foundation.layout.BoxScope.Scrim(visible: Boolean,
                 }
             )
         )
+    }
+}
+
+@Composable
+internal fun AddFab(text: String, onClick: () -> Unit) {
+    ExtendedFloatingActionButton(
+        onClick = hapticOnClick(Haptic.Tap, onClick),
+        icon = { Icon(Glyph.Add, text) },
+        text = { Text(text) },
+        modifier = Modifier.raised(RoundedCornerShape(16.dp)),
+        shape = RoundedCornerShape(16.dp),
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
+    )
+}
+
+@Composable
+internal fun RowTile(on: Boolean, size: Dp = 40.dp, content: @Composable (Color) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (on) c.secondaryContainer else c.surfaceContainerHighest, Springs.effects(), label = "tileBg")
+    val fg by animateColorAsState(if (on) c.primary else c.onSurfaceVariant, Springs.effects(), label = "tileFg")
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(bg), contentAlignment = Alignment.Center) { content(fg) }
+}
+
+@Composable
+internal fun EmptyPage(icon: ImageVector, title: String, text: String, button: String, buttonIcon: ImageVector, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(top = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(112.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(c.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.onSecondaryContainer, modifier = Modifier.size(52.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, color = c.onSurface)
+        Spacer(Modifier.height(8.dp))
+        Text(text, style = PageType.rowSummary, color = c.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        PillButton(button, onClick, leading = { Icon(buttonIcon, null, Modifier.size(20.dp)) })
     }
 }

@@ -12,104 +12,42 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.composed
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.widthIn
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuGroup
-import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.SelectableDropdownMenuItem
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -118,20 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -141,52 +68,29 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
-import androidx.graphics.shapes.CornerRounding
-import androidx.graphics.shapes.RoundedPolygon
-import dev.yzewe.rynet.core.Native
-import dev.yzewe.rynet.data.Hwid
-import dev.yzewe.rynet.data.PingMode
-import dev.yzewe.rynet.data.RoutingMode
 import dev.yzewe.rynet.data.ServerInfo
 import dev.yzewe.rynet.data.ServerSort
 import dev.yzewe.rynet.data.ServerView
 import dev.yzewe.rynet.data.LiveChip
 import dev.yzewe.rynet.data.Settings
+import dev.yzewe.rynet.data.What
 import dev.yzewe.rynet.data.Group
 import dev.yzewe.rynet.data.Profile
 import dev.yzewe.rynet.data.SubClient
 import dev.yzewe.rynet.R
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-enum class SettingsPage(val icon: ImageVector, val shape: RoundedPolygon) {
-    Network(Glyph.Route, MaterialShapes.Sunny),
-    Servers(Glyph.Grid, MaterialShapes.Cookie9Sided),
-    Ping(Glyph.Bolt, MaterialShapes.Cookie6Sided),
-    Auto(Glyph.Auto, MaterialShapes.Cookie9Sided),
-    Subscription(Glyph.Link, MaterialShapes.Clover4Leaf),
-    App(Glyph.Palette, RoundedHexagon);
+enum class SettingsPage(val icon: ImageVector) {
+    Network(Glyph.Route),
+    Servers(Glyph.Grid),
+    Ping(Glyph.Bolt),
+    Auto(Glyph.Auto),
+    Subscription(Glyph.Link),
+    App(Glyph.Palette);
 
     @get:StringRes
     val title: Int
@@ -211,8 +115,6 @@ enum class SettingsPage(val icon: ImageVector, val shape: RoundedPolygon) {
         }
 }
 
-private val RoundedHexagon: RoundedPolygon = RoundedPolygon(6, rounding = CornerRounding(0.32f)).normalized()
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
@@ -221,10 +123,10 @@ fun SettingsScreen(
     onDiag: () -> Unit,
     onBack: () -> Unit
 ) {
-    PageScaffold(stringResource(R.string.settings_title), onBack, bottom = 32.dp) {
+    PageScaffold(stringResource(R.string.settings_title), onBack, bottom = 16.dp, dots = true) {
         item {
             Column {
-                Group(SettingsPage.entries.map { page -> Item(page.icon, page.shape, stringResource(page.title), stringResource(page.summary)) { onPage(page) } }, circles = true)
+                Group(SettingsPage.entries.map { page -> Item(page.icon, stringResource(page.title), stringResource(page.summary)) { onPage(page) } }, circles = true)
             }
         }
         item {
@@ -234,79 +136,20 @@ fun SettingsScreen(
 }
 
 @Composable
-fun SettingsTab(version: String, onPage: (SettingsPage) -> Unit, onDiag: () -> Unit, bottom: Dp, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)) {
-            Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp)) {
-                Text(
-                    stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.displaySmall,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 8.dp, top = 24.dp, bottom = 20.dp)
-                )
-                Column {
-                    Group(SettingsPage.entries.map { page -> Item(page.icon, page.shape, stringResource(page.title), stringResource(page.summary)) { onPage(page) } }, circles = true)
-                }
-            }
-            Spacer(Modifier.height(40.dp))
-            Spacer(Modifier.weight(1f))
-            Box { FooterBand(version, onDiag, bottom) }
-        }
-    }
-}
-
-@Composable
-private fun FooterBand(version: String, onDiag: () -> Unit, bottom: Dp) {
+fun SettingsPanes(page: SettingsPage, version: String, onPage: (SettingsPage) -> Unit, content: @Composable () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val wave = 6.dp
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val a = wave.toPx()
-                val n = (size.width / 80.dp.toPx()).roundToInt().coerceAtLeast(3)
-                val len = size.width / n
-                val path = Path().apply {
-                    moveTo(0f, size.height)
-                    lineTo(0f, a)
-                    var x = 0f
-                    while (x <= size.width) {
-                        lineTo(x, a - a * cos(x / len * 6.2831855f))
-                        x += 2f
-                    }
-                    lineTo(size.width, a - a * cos(size.width / len * 6.2831855f))
-                    lineTo(size.width, size.height)
-                    close()
-                }
-                drawPath(path, c.surfaceContainerLow)
+    val ctx = LocalContext.current
+    val current = remember { FocusRequester() }
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(248.dp).fillMaxHeight().focusProperties { onEnter = { current.requestFocus() } }.focusGroup().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 8.dp, bottom = 12.dp)) {
+            Box(Modifier.height(48.dp), contentAlignment = Alignment.CenterStart) {
+                Text(stringResource(R.string.settings_title), style = PageType.bar, color = c.onSurface, modifier = Modifier.padding(start = 12.dp))
             }
-            .focusProperties { canFocus = false }
-            .combinedClickable(
-                interactionSource = null,
-                indication = null,
-                onClick = { ctx.startActivity(SettingsActivity.about(ctx)) },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onDiag()
-                }
-            )
-            .padding(top = wave * 2 + 24.dp, bottom = bottom + 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            androidx.compose.ui.res.painterResource(dev.yzewe.rynet.R.drawable.ic_wordmark),
-            stringResource(R.string.app_name),
-            tint = c.primary,
-            modifier = Modifier.padding(bottom = 4.dp).size(width = 70.3.dp, height = 29.2.dp)
-        )
-        Text(
-            stringResource(R.string.settings_version, version),
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp)
-        )
+            Spacer(Modifier.height(8.dp))
+            SettingsPage.entries.forEach { PaneNavItem(it.icon, stringResource(it.title), it == page, if (it == page) Modifier.focusRequester(current) else Modifier) { onPage(it) } }
+            PaneNavItem(Glyph.Info, "ryNet $version", false) { ctx.startActivity(SettingsActivity.about(ctx)) }
+        }
+        Box(Modifier.weight(1f).focusGroup()) { androidx.compose.runtime.key(page) { content() } }
     }
 }
 
@@ -337,10 +180,10 @@ fun SettingsPageScreen(
                     SettingsPage.Servers -> ServersGroup(settings, onChange)
 
                     SettingsPage.Network -> {
-                        RoutingGroup(settings, onChange, onOpen)
+                        RoutesGroup(settings, onOpen)
                         NetworkGroup(settings, onChange)
                         Header(stringResource(R.string.settings_network_other))
-                        Group(listOf(Item(Glyph.Extension, MaterialShapes.Cookie9Sided, stringResource(R.string.plugins_title), stringResource(R.string.plugins_entry_summary)) { ctx.startActivity(SettingsActivity.plugins(ctx)) }))
+                        Group(listOf(Item(Glyph.Extension, stringResource(R.string.plugins_title), stringResource(R.string.plugins_entry_summary)) { ctx.startActivity(SettingsActivity.plugins(ctx)) }))
                     }
 
                     SettingsPage.Ping -> {
@@ -356,14 +199,12 @@ fun SettingsPageScreen(
                             listOf(
                                 Item(
                                     Glyph.Refresh,
-                                    MaterialShapes.Cookie9Sided,
                                     stringResource(R.string.settings_sub_auto_update),
                                     stringResource(R.string.settings_sub_auto_update_summary),
                                     settings.autoUpdate
                                 ) { onChange(settings.copy(autoUpdate = !settings.autoUpdate)) },
                                 Item(
                                     Glyph.Bell,
-                                    MaterialShapes.Cookie6Sided,
                                     stringResource(R.string.settings_sub_notices),
                                     stringResource(R.string.settings_sub_notices_summary),
                                     settings.refreshNotices
@@ -375,14 +216,12 @@ fun SettingsPageScreen(
                             items = listOf(
                                 Item(
                                     Glyph.Send,
-                                    MaterialShapes.Cookie7Sided,
                                     stringResource(R.string.settings_sub_send_hwid),
                                     stringResource(R.string.settings_sub_send_hwid_summary),
                                     settings.sendHwid
                                 ) { onChange(settings.copy(sendHwid = !settings.sendHwid)) },
                                 Item(
                                     Glyph.Smartphone,
-                                    MaterialShapes.Square,
                                     "HWID",
                                     settings.hwid.ifBlank { stringResource(R.string.settings_sub_hwid_default, defaultHwid) }
                                 ) { hwidDialog = true }
@@ -393,7 +232,7 @@ fun SettingsPageScreen(
                     SettingsPage.App -> {
                         Group(
                             listOf(
-                                Item(Glyph.Palette, MaterialShapes.Flower, stringResource(R.string.settings_app_appearance), stringResource(R.string.settings_app_appearance_summary)) {
+                                Item(Glyph.Palette, stringResource(R.string.settings_app_appearance), stringResource(R.string.settings_app_appearance_summary)) {
                                     ctx.startActivity(SettingsActivity.appearance(ctx))
                                 }
                             )
@@ -415,54 +254,48 @@ fun SettingsPageScreen(
                             items = listOfNotNull(
                                 Item(
                                     Glyph.Power,
-                                    MaterialShapes.Gem,
                                     stringResource(R.string.settings_app_autostart),
                                     stringResource(R.string.settings_app_autostart_summary),
                                     settings.autostart
                                 ) { onChange(settings.copy(autostart = !settings.autostart)) },
                                 Item(
                                     Glyph.Awake,
-                                    MaterialShapes.Cookie6Sided,
                                     stringResource(R.string.settings_app_background),
                                     stringResource(R.string.settings_app_background_summary),
                                     settings.background
                                 ) { onChange(settings.copy(background = !settings.background)) },
                                 Item(
                                     Glyph.Remote,
-                                    MaterialShapes.Burst,
                                     stringResource(R.string.settings_app_remote),
                                     stringResource(R.string.settings_app_remote_summary),
                                     settings.remoteControl
                                 ) { onChange(settings.copy(remoteControl = !settings.remoteControl)) },
                                 Item(
                                     Glyph.Upload,
-                                    MaterialShapes.Gem,
                                     stringResource(R.string.settings_app_send_logs),
                                     stringResource(R.string.settings_app_send_logs_summary),
                                     settings.sendLogs
                                 ) { if (settings.sendLogs) onChange(settings.sendingLogs(false)) else sendDialog = true }
                             )
                         )
+                        SystemSection()
                         Header(stringResource(R.string.settings_app_notification))
                         Group(
                             items = listOfNotNull(
                                 Item(
                                     Glyph.Bell,
-                                    MaterialShapes.Cookie7Sided,
                                     stringResource(R.string.settings_app_notify_details),
                                     stringResource(R.string.settings_app_notify_details_summary),
                                     settings.notifyDetails
                                 ) { onChange(settings.copy(notifyDetails = !settings.notifyDetails)) },
                                 Item(
                                     Glyph.Timer,
-                                    MaterialShapes.Cookie9Sided,
                                     stringResource(R.string.settings_app_live_update),
                                     stringResource(R.string.settings_app_live_update_summary),
                                     settings.liveUpdate
                                 ) { onChange(settings.copy(liveUpdate = !settings.liveUpdate)) }.takeIf { android.os.Build.VERSION.SDK_INT >= Settings.LIVE_UPDATE_SDK },
                                 Item(
                                     Glyph.TimerOff,
-                                    MaterialShapes.Cookie9Sided,
                                     stringResource(R.string.settings_app_live_update_off),
                                     stringResource(R.string.settings_app_live_update_off_summary),
                                     action = true
@@ -504,30 +337,11 @@ private const val VPN_OFF_WIFI = 1
 private const val VPN_OFF_LOCK = 2
 
 @Composable
-internal fun RoutingGroup(settings: Settings, onChange: (Settings) -> Unit, onOpen: (Screen) -> Unit) {
-    val count = settings.rules.size + settings.sets.size + settings.userRules.lines().count { it.isNotBlank() && !it.trim().startsWith("#") }
+internal fun RoutesGroup(settings: Settings, onOpen: (Screen) -> Unit) {
     val res = LocalResources.current
-    ChoiceBlock(
-        stringResource(R.string.settings_routing),
-        RoutingMode.selectable,
-        settings.routing,
-        { res.getString(it.title) },
-        { res.getString(it.summary) }
-    ) { onChange(settings.copy(routing = it)) }
-    Group(
-        listOf(
-            Item(
-                Glyph.Edit,
-                MaterialShapes.Pill,
-                stringResource(R.string.settings_rules),
-                when {
-                    count > 0 -> pluralStringResource(R.plurals.settings_rules_count, count, count)
-                    settings.routing == RoutingMode.Direct -> stringResource(R.string.settings_rules_direct)
-                    else -> stringResource(R.string.settings_rules_custom)
-                }
-            ) { onOpen(Screen.Rules) }
-        )
-    )
+    val names = settings.routes.filter { it.enabled }.map { r -> r.name.ifBlank { res.looks(What.of(r.what.pieces.take(1)), emptyMap()).firstOrNull()?.name } ?: res.getString(R.string.routes_own_text) }
+    val rest = stringResource(R.string.routes_rest_is, stringResource(settings.routing.title).replaceFirstChar { it.lowercase() })
+    Group(listOf(Item(Glyph.Route, stringResource(R.string.routes_title), listOfNotNull(names.take(3).joinToString(", ").ifEmpty { null }, rest).joinToString(". ")) { onOpen(Screen.Rules) }))
 }
 
 @Composable
@@ -536,15 +350,15 @@ private fun ServersGroup(settings: Settings, onChange: (Settings) -> Unit) {
     val res = LocalResources.current
     ChoiceBlock(stringResource(R.string.settings_servers_view), ServerView.entries, settings.view, { res.getString(it.title) }) { onChange(settings.copy(view = it)) }
     val width = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val shown = settings.grid.takeIf { it.fixed(width) != null } ?: dev.yzewe.rynet.data.ServerGrid.entries.first { it.columns == adaptiveColumns(width) }
-    ChoiceBlock(stringResource(R.string.settings_servers_columns), dev.yzewe.rynet.data.ServerGrid.entries.filter { it.columns != null && (it.columns < 3 || width >= 560) }, shown, { res.getString(it.title) }) { onChange(settings.copy(grid = it)) }
+    val beside = isWide()
+    val shown = if (beside) dev.yzewe.rynet.data.ServerGrid.entries.first { it.columns == settings.grid.beside() } else settings.grid.takeIf { it.fixed(width) != null } ?: dev.yzewe.rynet.data.ServerGrid.entries.first { it.columns == adaptiveColumns(width) }
+    ChoiceBlock(stringResource(R.string.settings_servers_columns), dev.yzewe.rynet.data.ServerGrid.entries.filter { it.columns != null && (it.columns < 3 || width >= 560 && !beside) }, shown, { res.getString(it.title) }) { onChange(settings.copy(grid = it)) }
     ChoiceBlock(stringResource(R.string.settings_servers_sort), ServerSort.entries, settings.sort, { res.getString(it.title) }) { onChange(settings.copy(sort = it)) }
     ChoiceBlock(stringResource(R.string.settings_servers_caption), ServerInfo.entries, settings.serverInfo, { res.getString(it.title) }) { onChange(settings.copy(serverInfo = it)) }
     Group(
         items = listOf(
             Item(
                 Glyph.Flag,
-                MaterialShapes.Pill,
                 stringResource(R.string.settings_servers_exit_flag),
                 stringResource(R.string.settings_servers_exit_flag_summary),
                 settings.exitFlags
@@ -577,12 +391,7 @@ private fun SubClientBlock(client: SubClient, headers: String, onChange: (SubCli
                     minLines = 2,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     shape = RoundedCornerShape(Segments.Outer),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.card,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.card
-                    ),
+                    colors = fieldColors(MaterialTheme.colorScheme.card),
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp).remoteField(RoundedCornerShape(Segments.Outer))
                 )
             }
@@ -599,7 +408,7 @@ private fun Footer(version: String, onDiag: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 40.dp, bottom = 8.dp)
+            .padding(top = 16.dp, bottom = 8.dp)
             .focusProperties { canFocus = false }
             .combinedClickable(
                 interactionSource = null,
@@ -612,30 +421,15 @@ private fun Footer(version: String, onDiag: () -> Unit) {
             ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Canvas(Modifier.fillMaxWidth(0.5f).height(12.dp)) {
-            val a = size.height * 0.3f
-            val len = size.width / 6f
-            val mid = size.height / 2
-            val path = Path().apply {
-                moveTo(0f, mid)
-                var x = 0f
-                while (x <= size.width) {
-                    lineTo(x, mid + a * sin(x / len * 6.2831855f))
-                    x += 1.5f
-                }
-            }
-            drawPath(path, c.outline, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                androidx.compose.ui.res.painterResource(dev.yzewe.rynet.R.drawable.ic_wordmark),
+                androidx.compose.ui.res.painterResource(R.drawable.ic_wordmark),
                 stringResource(R.string.app_name),
-                tint = c.onSurfaceVariant,
-                modifier = Modifier.offset(y = 0.4.dp).size(width = 31.97.dp, height = 13.26.dp)
+                tint = c.onSurface,
+                modifier = Modifier.size(width = 48.dp, height = 19.9.dp)
             )
-            Spacer(Modifier.width(6.dp))
-            Text(version, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            Text(version, style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
         }
     }
 }

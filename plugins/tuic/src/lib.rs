@@ -17,15 +17,10 @@ const CMD_HEARTBEAT: u8 = 4;
 const FRAG: usize = 1100;
 
 pub fn parse_uuid(s: &str) -> Option<[u8; 16]> {
-    let hex: Vec<u8> = s.bytes().filter(|b| *b != b'-').collect();
-    if hex.len() != 32 || s.len() != 36 && s.len() != 32 {
+    if s.len() != 36 && s.len() != 32 {
         return None;
     }
-    let mut out = [0u8; 16];
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = u8::from_str_radix(std::str::from_utf8(&hex[i * 2..i * 2 + 2]).ok()?, 16).ok()?;
-    }
-    Some(out)
+    sdk::unhex(&s.replace('-', ""))?.try_into().ok()
 }
 
 pub fn put_addr(o: &mut Vec<u8>, host: &str, ip: Option<IpAddr>, port: u16) {
@@ -167,18 +162,13 @@ struct Opts {
 impl Opts {
     fn from(cfg: &Config) -> sdk::Result<Self> {
         let s = &cfg.settings;
-        let tls = s.get("tls").cloned().unwrap_or(Value::Null);
         let text = |k: &str| s.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(String::from);
         let (host, port) = cfg.server()?;
         let uuid_s = text("uuid").ok_or_else(|| sdk::Error::invalid("uuid is required"))?;
         let uuid = parse_uuid(&uuid_s).ok_or_else(|| sdk::Error::invalid(format!("bad uuid `{uuid_s}`")))?;
         let mut alpn = cfg.list("alpn");
         if alpn.is_empty() {
-            alpn = tls
-                .get("alpn")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                .unwrap_or_default();
+            alpn = sdk::strings(s["tls"].get("alpn"));
         }
         if alpn.is_empty() {
             alpn = vec!["h3".into()];
@@ -189,14 +179,14 @@ impl Opts {
             None => s.get("heartbeat").and_then(Value::as_str).and_then(parse_duration_ms).unwrap_or(10_000),
         };
         Ok(Self {
-            sni: text("sni").or_else(|| tls.get("server_name").and_then(Value::as_str).map(String::from)).unwrap_or_else(|| host.clone()),
+            sni: cfg.sni(&host),
             host,
             port,
             uuid,
             password: text("password").unwrap_or_default(),
             alpn,
             cc: if cc == "new_reno" || cc == "reno" { "reno".into() } else { "bbr".into() },
-            insecure: cfg.bool("insecure") || cfg.settings.get("verify").and_then(Value::as_bool) == Some(false) || tls.get("insecure").and_then(Value::as_bool).unwrap_or(false),
+            insecure: cfg.insecure() || s.get("verify").and_then(Value::as_bool) == Some(false),
             pins: cfg.list("pins"),
             native_udp: text("udp_relay_mode").as_deref() != Some("quic"),
             heartbeat_ms,

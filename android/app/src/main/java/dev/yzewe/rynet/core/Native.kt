@@ -15,7 +15,7 @@ object Native {
     external fun start(
         service: VpnService,
         tunFd: Int,
-        config: String,
+        file: String,
         profile: String,
         hosts: String,
         mtu: Int,
@@ -27,10 +27,12 @@ object Native {
 
     external fun plugins(op: String, arg: String, bytes: ByteArray?): String
 
+    external fun geo(dir: String, op: String, arg: String): String
+
     external fun reconfigure(
         service: VpnService,
         handle: Long,
-        config: String,
+        file: String,
         profile: String,
         hosts: String,
         geoDir: String,
@@ -47,7 +49,7 @@ object Native {
 
     external fun setRoots(certs: Array<ByteArray>): Int
 
-    external fun networkChanged(handle: Long, dns: String)
+    external fun networkChanged(handle: Long, dns: String, cut: Boolean)
 
     external fun coreTid(handle: Long): Int
 
@@ -57,15 +59,21 @@ object Native {
 
     external fun describe(text: String): String
 
+    external fun describeFile(file: String): String
+
     external fun smartRules(): String
 
     external fun importRules(text: String): String
 
-    external fun details(text: String, remarks: String): String
+    external fun traffic(): String
+
+    external fun details(file: String, remarks: String): String
+
+    external fun rawProfile(file: String, remarks: String?): String?
 
     external fun ping(
         service: VpnService?,
-        config: String,
+        file: String,
         remarks: String,
         mode: Int,
         parallel: Int,
@@ -75,11 +83,11 @@ object Native {
         tune: String
     ): String
 
-    external fun countries(service: VpnService?, config: String, remarks: String, parallel: Int, timeoutMs: Int, tune: String): String
+    external fun countries(service: VpnService?, file: String, remarks: String, parallel: Int, timeoutMs: Int, tune: String): String
 
-    external fun services(service: VpnService?, config: String, remarks: String, timeoutMs: Int, tune: String): String
+    external fun services(service: VpnService?, file: String, remarks: String, timeoutMs: Int, tune: String): String
 
-    external fun speedtest(service: VpnService?, config: String, remarks: String, tune: String, sink: SpeedSink): String
+    external fun speedtest(service: VpnService?, file: String, remarks: String, tune: String, sink: SpeedSink): String
 
     external fun pingCancel()
 

@@ -745,16 +745,28 @@ internal val GridLive = Live(
         val fills = floatArrayOf(p.a.value, p.b.value, p.c.value, p.d.value)
         val order = intArrayOf(0, 1, 3, 2)
         val k = 1f - 0.08f * p.press.value - p.e.value
-        scale(k, k, Offset(12f, 12f)) {
+        val gap = fills.min().coerceIn(0f, 1f)
+        val body: DrawScope.() -> Unit = {
             drawPath(whole(Glyph.Grid), tint)
             for (i in 0..3) {
-                val r = GridShape.cells[i]
+                val r = GridShape.cells[i].inflate(0.4f * fills[i].coerceIn(0f, 1f))
                 val s = fills[i].coerceIn(0f, 1.2f) * wave(p.fill.value, order[i] * 0.12f, 0.5f, -0.4f)
                 if (s > 0.01f) scale(s, s, r.center) { drawRect(tint, r.topLeft, r.size) }
                 else if (p.fill.value > 0f && p.fill.value < 1f) {
                     val g = 1f - wave(p.fill.value, order[i] * 0.12f, 0.5f, -0.6f)
                     if (g > 0f) scale(g, g, r.center) { drawRect(tint, r.topLeft, r.size, alpha = 0.5f) }
                 }
+            }
+        }
+        scale(k, k, Offset(12f, 12f)) {
+            if (gap > 0f) {
+                layer {
+                    body()
+                    drawRect(Black, Offset(12f - gap, 0f), Size(2f * gap, 24f), blendMode = BlendMode.DstOut)
+                    drawRect(Black, Offset(0f, 12f - gap), Size(24f, 2f * gap), blendMode = BlendMode.DstOut)
+                }
+            } else {
+                body()
             }
         }
     }

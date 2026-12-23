@@ -17,21 +17,16 @@ object SvgIcon {
 
     private fun num(s: String?): Float = s?.trim()?.removeSuffix("px")?.toFloatOrNull() ?: 0f
 
+    private fun oval(a: (String) -> String?, rx: Float, ry: Float): String? {
+        val cx = num(a("cx"))
+        val cy = num(a("cy"))
+        return if (rx > 0f && ry > 0f) "M${cx - rx},${cy}a$rx,$ry 0 1,0 ${2 * rx},0a$rx,$ry 0 1,0 ${-2 * rx},0z" else null
+    }
+
     private fun shape(name: String, a: (String) -> String?): String? = when (name) {
         "path" -> a("d")
-        "circle" -> {
-            val cx = num(a("cx"))
-            val cy = num(a("cy"))
-            val r = num(a("r"))
-            if (r > 0f) "M${cx - r},${cy}a$r,$r 0 1,0 ${2 * r},0a$r,$r 0 1,0 ${-2 * r},0z" else null
-        }
-        "ellipse" -> {
-            val cx = num(a("cx"))
-            val cy = num(a("cy"))
-            val rx = num(a("rx"))
-            val ry = num(a("ry"))
-            if (rx > 0f && ry > 0f) "M${cx - rx},${cy}a$rx,$ry 0 1,0 ${2 * rx},0a$rx,$ry 0 1,0 ${-2 * rx},0z" else null
-        }
+        "circle" -> num(a("r")).let { oval(a, it, it) }
+        "ellipse" -> oval(a, num(a("rx")), num(a("ry")))
         "rect" -> {
             val x = num(a("x"))
             val y = num(a("y"))

@@ -136,15 +136,13 @@ class AutoSelectTest {
     }
 
     @Test
-    fun whitelistServersAreToldByName() {
-        for (n in listOf("Обход 2 | LTE", "🇷🇺 LTE", "Москва (БС)", "Б/С Мегафон", "WL-1", "Белые списки", "для белых списков", "Мобильный интернет", "whitelist")) {
-            assertTrue(n, AutoSelect.namedForWhitelists(n))
-        }
-        for (n in listOf("Германия", "Обход блокировок", "Нидерланды 2", "Bslte", "Сбс", "Albania", "Helsinki")) {
-            assertFalse(n, AutoSelect.namedForWhitelists(n))
-        }
-        assertTrue(AutoSelect.namedForWhitelists("Москва", "Обход БС"))
-        assertTrue(AutoSelect.namedForWhitelists("Балансер LTE${Profile.MEMBER_SEP}a"))
+    fun fastBypassServerDoesNotEndTheRaceWhileUsualOnesMayAnswer() {
+        assertFalse(AutoSelect.raceOver(now = 1800, any = 1000, usual = 0, limited = false))
+        assertTrue(AutoSelect.raceOver(now = 3500, any = 1000, usual = 0, limited = false))
+        assertTrue(AutoSelect.raceOver(now = 1800, any = 1000, usual = 0, limited = true))
+        assertFalse(AutoSelect.raceOver(now = 1800, any = 1000, usual = 1500, limited = false))
+        assertTrue(AutoSelect.raceOver(now = 2200, any = 1000, usual = 1500, limited = false))
+        assertFalse(AutoSelect.raceOver(now = 9000, any = 0, usual = 0, limited = false))
     }
 
     @Test

@@ -7,6 +7,7 @@
     public java.lang.String ownerPackage(boolean, java.lang.String, int, java.lang.String, int);
     public void onCoreExit(int, java.lang.String);
     public void onServerFailing();
+    public void onServerBack();
     public void onKeepAlive(boolean);
 }
 -keep interface dev.yzewe.rynet.core.PingSink { *; }

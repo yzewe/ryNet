@@ -59,7 +59,7 @@ internal data class TunRoutes(val excluded: List<Pair<String, Int>>, val ipv6: L
 
         companion object {
             fun parse(input: String): Prefix? = runCatching {
-                val cidr = Rules.cidr(input) ?: return null
+                val cidr = Routes.cidr(input) ?: return null
                 val addr = cidr.first.substringBefore('/')
                 val bits = if (cidr.second) 128 else 32
                 val length = cidr.first.substringAfter('/').toInt()

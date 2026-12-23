@@ -76,7 +76,7 @@ fun IconSheet(onDismiss: () -> Unit) {
                     if (picked != current) AppIcon.apply(ctx, picked)
                     close++
                 },
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                Modifier.sheetFooter(),
                 haptic = if (picked == current) Haptic.Tap else Haptic.Confirm
             )
         }

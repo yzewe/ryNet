@@ -11,32 +11,27 @@ import dev.yzewe.rynet.R
 import dev.yzewe.rynet.core.CaRoots
 import dev.yzewe.rynet.core.Native
 import dev.yzewe.rynet.core.PingSink
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
-enum class WhitelistMode(val key: String, @StringRes val title: Int) {
+enum class WhitelistMode(override val key: String, @StringRes val title: Int) : Keyed {
     Auto("auto", R.string.auto_wl_auto),
     Always("always", R.string.auto_wl_always),
     Never("never", R.string.auto_wl_never)
     ;
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<WhitelistMode>({ entries })
 }
 
-enum class NetMode(val key: String) {
+enum class NetMode(override val key: String) : Keyed {
     Free("free"),
     Whitelist("whitelist"),
     Offline("offline");
 
-    companion object {
-        fun of(key: String?) = entries.firstOrNull { it.key == key }
-    }
+    companion object : ByKey<NetMode>({ entries })
 }
 
 data class Probe(val host: String, val ms: Int, val home: Boolean) {
@@ -82,7 +77,7 @@ data class AutoState(
                 }
             )
         )
-        .apply { chosen?.let { put("chosen", JSONObject().put("sub", it.sub).put("profile", it.profile)) } }
+        .apply { chosen?.let { put("chosen", it.into(JSONObject())) } }
 
     companion object {
         fun of(o: JSONObject): AutoState {
@@ -114,6 +109,7 @@ object AutoSelect {
     private const val WHITELIST_PENALTY = 100_000
     private const val PROBE_MS = 3500
     private const val RACE_MS = 700L
+    private const val USUAL_MS = 2500L
     private const val SWITCH_MIN_MS = 80
     private const val SWITCH_SHARE = 30
     private const val FREE_BYTES = 32 * 1024
@@ -126,14 +122,16 @@ object AutoSelect {
     private const val PIN_MS = 60
     private const val LEARNED_KEEP = 256
 
-    fun load(ctx: Context): AutoState? = Store.read(ctx, STATE)?.let { runCatching { AutoState.of(JSONObject(it)) }.getOrNull() }
+    private val saved = Store.Cached(STATE) { text -> jsonOrNull(text)?.let { runCatching { AutoState.of(it) }.getOrNull() } }
+
+    fun load(ctx: Context): AutoState? = saved.load(ctx)
 
     fun publish(ctx: Context, s: AutoState) {
         Store.write(ctx, STATE, s.json().toString())
-        ctx.sendBroadcast(android.content.Intent(ACTION).setPackage(ctx.packageName))
+        ctx.announce(ACTION)
     }
 
-    fun hosts(text: String): List<String> = text.split(Regex("[\\s,;]+")).map { it.trim() }.filter { it.isNotEmpty() }
+    fun hosts(text: String): List<String> = Routes.split(text)
 
     private fun url(host: String): String = when {
         "://" in host -> host
@@ -144,11 +142,8 @@ object AutoSelect {
 
     private fun probeOne(network: Network?, host: String, timeout: Int, home: Boolean): Int = runCatching {
         val t0 = SystemClock.elapsedRealtime()
-        val u = URL(url(host))
-        val c = (network?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
+        val c = openHttp(URL(url(host)), timeout, network = network)
         try {
-            c.connectTimeout = timeout
-            c.readTimeout = timeout
             c.instanceFollowRedirects = false
             c.useCaches = false
             c.setRequestProperty("User-Agent", "Mozilla/5.0")
@@ -208,9 +203,10 @@ object AutoSelect {
         }
     }
 
+    private fun caps(ctx: Context, net: Network?): NetworkCapabilities? = net?.let { runCatching { ctx.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(it) }.getOrNull() }
+
     fun network(ctx: Context, net: Network?): String {
-        val cm = ctx.getSystemService(ConnectivityManager::class.java)
-        val caps = net?.let { runCatching { cm.getNetworkCapabilities(it) }.getOrNull() } ?: return ""
+        val caps = caps(ctx, net) ?: return ""
         return when {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
 
@@ -225,18 +221,15 @@ object AutoSelect {
         }
     }
 
-    private fun metered(ctx: Context, net: Network?): Boolean {
-        val cm = ctx.getSystemService(ConnectivityManager::class.java)
-        return net?.let { runCatching { cm.getNetworkCapabilities(it) }.getOrNull() }?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
-    }
+    private fun metered(ctx: Context, net: Network?): Boolean = caps(ctx, net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false
 
     fun sig(p: Profile): String = (p.server ?: p.remarks) + "|" + (p.sni ?: "")
 
     class Learned(val yes: Set<String>, val no: Set<String>)
 
     fun learned(ctx: Context): Learned {
-        val o = Store.read(ctx, LEARNED)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return Learned(emptySet(), emptySet())
-        fun set(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map(a::optString).toSet() }.orEmpty()
+        val o = Store.json(ctx, LEARNED)
+        fun set(k: String) = o?.optJSONArray(k).strings().toSet()
         return Learned(set("yes"), set("no"))
     }
 
@@ -250,29 +243,27 @@ object AutoSelect {
 
     private class Entry(
         val sub: Sub,
-        val body: String,
         val p: Profile,
         val yes: Boolean,
         val no: Boolean,
         val pinned: Boolean,
         val prior: Int?,
-        val mark: Boolean? = null,
-        val named: Boolean = false
+        val mark: Boolean? = null
     ) {
         val key get() = key(sub.id, p.remarks)
         val sel get() = Selection(sub.id, p.remarks)
         val udp get() = isUdp(p)
-        val whitelist get() = mark ?: (yes || named)
+        val whitelist get() = mark ?: yes
         val reserve get() = mark == true
         val bypass get() = whitelist || yes
     }
 
-    private val WHITELIST_NAME =
-        Regex("""(?iu)(?<![\p{L}\p{N}])(lte|бс|б/с|wl|whitelists?|бел\p{L}*\s+спис\p{L}*|мобильн\p{L}*)(?![\p{L}\p{N}])""")
+    internal fun raceOver(now: Long, any: Long, usual: Long, limited: Boolean): Boolean =
+        (usual != 0L && now - usual >= RACE_MS) || (any != 0L && now - any >= if (limited) RACE_MS else USUAL_MS)
 
-    internal fun namedForWhitelists(remarks: String, subTitle: String? = null): Boolean = WHITELIST_NAME.containsMatchIn(remarks) || subTitle?.let(WHITELIST_NAME::containsMatchIn) == true
+    private fun marked(s: Settings, sub: String, p: Profile): Boolean = s.isAutoWl(sub, p.remarks) || Profile.parentOf(p.remarks)?.let { s.isAutoWl(sub, it) } == true
 
-    internal fun reserve(s: Settings, sub: String, p: Profile): Boolean = s.autoWlMarked && (s.isAutoWl(sub, p.remarks) || Profile.parentOf(p.remarks)?.let { s.isAutoWl(sub, it) } == true)
+    internal fun reserve(s: Settings, sub: String, p: Profile): Boolean = s.autoWlMarked && marked(s, sub, p)
 
     internal fun heldBack(s: Settings, mode: NetMode, reserve: Boolean) = reserve && mode != NetMode.Whitelist
 
@@ -289,17 +280,15 @@ object AutoSelect {
     private fun entries(ctx: Context, s: Settings): List<Entry> {
         val learned = learned(ctx)
         return Subs.list(ctx).filter { it.id !in s.autoSkipSubs }.flatMap { sub ->
-            val body = Subs.body(ctx, sub.id) ?: return@flatMap emptyList()
             val skip = s.autoSkip[sub.id].orEmpty().toSet()
             val pinned = s.pinned(sub.id).toSet()
             val prior = Pings.forSub(ctx, sub.id).results
-            fun marked(r: String) = s.isAutoWl(sub.id, r) || Profile.parentOf(r)?.let { s.isAutoWl(sub.id, it) } == true
-            runCatching { Subscription.parse(body) }.getOrDefault(emptyList())
+            runCatching { Subs.servers(ctx, sub.id) }.getOrDefault(emptyList())
                 .let(::pickable).filterNot { skip.covers(it.remarks) }
                 .map {
                     Entry(
-                        sub, body, it, sig(it) in learned.yes, sig(it) in learned.no, pinned.covers(it.remarks), prior[it.remarks]?.takeIf { v -> v >= 0 },
-                        if (s.autoWlMarked) marked(it.remarks) else null, namedForWhitelists(it.remarks, sub.info.title)
+                        sub, it, sig(it) in learned.yes, sig(it) in learned.no, pinned.covers(it.remarks), prior[it.remarks]?.takeIf { v -> v >= 0 },
+                        if (s.autoWlMarked) marked(s, sub.id, it) else null
                     )
                 }
         }
@@ -309,7 +298,7 @@ object AutoSelect {
 
     fun passed(ctx: Context): Set<String> = learned(ctx).yes
 
-    private fun pickable(list: List<Profile>) = list.flatMap { p -> p.members.ifEmpty { listOf(p) } }.filter { it.supported && !it.placeholder }
+    private fun pickable(list: List<Profile>) = list.flatMap { p -> p.members.ifEmpty { listOf(p) } }.filter { it.usable }
 
     fun servers(ctx: Context): List<Pair<Sub, List<Profile>>> = Subs.list(ctx).map { sub ->
         sub to pickable(Subs.profiles(ctx, sub.id))
@@ -334,7 +323,7 @@ object AutoSelect {
         val alive: () -> Boolean = { true }
     )
 
-    private fun ping(ctx: Context, s: Settings, run: Run, list: List<Entry>, timeout: Int): Map<String, Int> = viaServers(ctx, s, run, list, timeout, s.pingUrl, lenient = false, race = run.quick) { v -> (v as? Number)?.toInt()?.let { if (it == 0) 1 else it } ?: -1 }
+    private fun ping(ctx: Context, s: Settings, run: Run, list: List<Entry>, timeout: Int, limited: () -> Boolean = { false }): Map<String, Int> = viaServers(ctx, s, run, list, timeout, s.pingUrl, lenient = false, race = run.quick, limited = limited) { v -> (v as? Number)?.toInt()?.let { if (it == 0) 1 else it } ?: -1 }
 
     private fun <T> viaServers(
         ctx: Context,
@@ -345,6 +334,7 @@ object AutoSelect {
         url: String,
         lenient: Boolean,
         race: Boolean = false,
+        limited: () -> Boolean = { false },
         read: (Any?) -> T
     ): Map<String, T> {
         if (list.isEmpty() || !run.alive()) return emptyMap()
@@ -355,6 +345,8 @@ object AutoSelect {
         val pool = Executors.newFixedThreadPool(bySub.size.coerceIn(1, 4))
         val live = java.util.concurrent.ConcurrentHashMap<String, Any>()
         val firstOk = java.util.concurrent.atomic.AtomicLong(0)
+        val firstUsual = java.util.concurrent.atomic.AtomicLong(0)
+        val usual = list.filterNot { it.bypass }.map { it.key }.toSet()
         return try {
             val futures = bySub.values.map { group ->
                 pool.submit<Map<String, T>> {
@@ -366,13 +358,17 @@ object AutoSelect {
                         PingSink { name, ms, error ->
                             val k = keys[name] ?: return@PingSink
                             live[k] = if (ms >= 0) ms else error.orEmpty()
-                            if (ms >= 0) firstOk.compareAndSet(0, SystemClock.elapsedRealtime())
+                            if (ms >= 0) {
+                                val now = SystemClock.elapsedRealtime()
+                                firstOk.compareAndSet(0, now)
+                                if (k in usual) firstUsual.compareAndSet(0, now)
+                            }
                         }
                     }
                     val json = runCatching {
                         JSONObject(
                             Native.ping(
-                                run.service, group.first().body, JSONArray(names).toString(), PingMode.Proxy.code,
+                                run.service, Subs.source(ctx, group.first().sub.id).orEmpty(), JSONArray(names).toString(), PingMode.Proxy.code,
                                 names.size.coerceIn(1, s.pingParallel.coerceAtLeast(1)), timeout, sink, url, tune
                             )
                         )
@@ -384,8 +380,7 @@ object AutoSelect {
             if (race) {
                 val until = SystemClock.elapsedRealtime() + timeout * 4L + 10_000
                 while (!futures.all { it.isDone } && SystemClock.elapsedRealtime() < until && run.alive()) {
-                    val ok = firstOk.get()
-                    if (ok != 0L && SystemClock.elapsedRealtime() - ok >= RACE_MS) {
+                    if (raceOver(SystemClock.elapsedRealtime(), firstOk.get(), firstUsual.get(), usual.isEmpty() || limited())) {
                         return list.mapNotNull { e -> live[e.key]?.let { e.key to read(it) } }.toMap()
                     }
                     Thread.sleep(25)
@@ -475,7 +470,11 @@ object AutoSelect {
         val res: HashMap<String, Int>
         var probes: List<Probe>
         try {
-            res = HashMap(ping(ctx, s, run, first, timeout))
+            val limited = {
+                s.autoWhitelist == WhitelistMode.Always ||
+                    (s.autoWhitelist == WhitelistMode.Auto && probesF.isDone && runCatching { classify(probesF.get()) }.getOrNull() == NetMode.Whitelist)
+            }
+            res = HashMap(ping(ctx, s, run, first, timeout, limited))
             probes = runCatching { probesF.get(PROBE_MS * 3L, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
         } finally {
             bg.shutdownNow()
@@ -500,8 +499,9 @@ object AutoSelect {
         val carried = HashSet<String>()
         val squeezed = HashSet<String>()
         fun passing(list: List<Entry>) = list.filter { (res[it.key] ?: -1) >= 0 }
-        if (passing(all).isEmpty() && run.alive()) {
-            val rest = all.filter { it.key !in res }
+        val spare = mode == NetMode.Free && passing(all).isNotEmpty() && passing(all).all { it.bypass }
+        if ((spare || passing(all).isEmpty()) && run.alive()) {
+            val rest = all.filter { it.key !in res }.let { l -> if (mode == NetMode.Free) preferring(l) { !it.bypass } else l }.filterNot { spare && it.bypass }
             res += ping(ctx, s, run, (if (mode == NetMode.Free) order(rest, run.current, prefers) else whitelistOrder(rest, run.current, prefers)).take(if (small) 5 else 24), timeout)
         }
         if (mode == NetMode.Whitelist && run.alive()) {
@@ -581,16 +581,16 @@ object AutoSelect {
                 tried.filter { it.key in squeezed }.map { sig(it.p) }.distinct()
             )
         }
+        fun median(e: Entry): Int? = visible(e).filter { it >= 0 }.sorted().let { it.getOrNull(it.size / 2) }
         all.filter { it.key in tries }.groupBy { it.sub.id }.forEach { (sub, list) ->
             runCatching {
-                Pings.merge(ctx, sub, list.associate { e -> e.p.remarks to visible(e).filter { it >= 0 }.sorted().let { if (it.isEmpty()) Pings.TIMEOUT else it[it.size / 2] } })
+                Pings.merge(ctx, sub, list.associate { e -> e.p.remarks to (median(e) ?: Pings.TIMEOUT) })
             }
         }
 
         val shown = res.keys.mapNotNull { k -> all.firstOrNull { it.key == k } }
             .map { e ->
-                val ms = visible(e).filter { it >= 0 }.sorted().let { if (it.isEmpty()) -1 else it[it.size / 2] }
-                Candidate(e.sub.id, e.p.remarks, e.p.name, e.p.flag, e.sub.info.title.orEmpty(), ms, score(e), e.whitelist, e.yes, pool = true)
+                Candidate(e.sub.id, e.p.remarks, e.p.name, e.p.flag, e.sub.info.title.orEmpty(), median(e) ?: -1, score(e), e.whitelist, e.yes, pool = true)
             }
             .sortedWith(compareBy<Candidate> { if (it.ok) 0 else 1 }.thenBy { it.score })
             .take(12)

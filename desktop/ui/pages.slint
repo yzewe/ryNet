@@ -1,0 +1,264 @@
+import { Theme, L, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Line } from "types.slint";
+import { S } from "state.slint";
+import { T, Icon, Glyph, Btn, IconBtn, Chip, ChipBar, Input, Press, Scroll, Rail, Switch, Pill, Enter } from "kit.slint";
+import { Rows, LongRows } from "rows.slint";
+import { PaneBar } from "parts.slint";
+import { Logo } from "logo.slint";
+import { ListView } from "std-widgets.slint";
+
+component Head inherits HorizontalLayout {
+    in property <string> title;
+    in property <bool> back;
+    property <length> lift: Theme.fluent ? -2px : 0px;
+    callback go-back();
+    height: 32px;
+    spacing: 4px;
+    if root.back: IconBtn { icon: Icons.arrow-back; tip: L.t("Назад", "Back"); clicked => { root.go-back(); } }
+    Rectangle {
+        horizontal-stretch: 1;
+        T { y: root.lift; width: 100%; height: 100%; text: root.title; font-size: Theme.big; font-weight: 600; }
+    }
+    @children
+}
+
+export component Settings inherits Rectangle {
+    in property <bool> compact;
+    property <bool> wide: root.width >= 672px;
+    property <length> side: root.wide ? 212px : 0px;
+    property <bool> new: true;
+    Timer { interval: 50ms; running: root.new; triggered => { root.new = false; } }
+    if root.wide: Rectangle {
+        x: 0px;
+        width: root.side;
+        height: parent.height;
+        T { x: 24px; y: Theme.fluent ? 16px : 18px; height: 32px; text: L.t("Настройки", "Settings"); font-size: Theme.big; font-weight: 600; }
+        for s[i] in S.sections: Press {
+            x: 12px;
+            y: 66px + i * (Theme.fluent ? 38px : 44px);
+            width: parent.width - 12px;
+            height: Theme.fluent ? 36px : 40px;
+            ring: self.border-radius;
+            border-radius: Theme.fluent ? Theme.radius : 20px;
+            background: s.on ? (Theme.fluent ? Theme.chosen : Theme.soft) : self.down ? Theme.press : self.hot ? Theme.plain : transparent;
+            animate background { duration: Motion.short; easing: Motion.fade; }
+            label: s.text;
+            if Theme.fluent && s.on: Pill { x: 0px; y: 10px; }
+            clicked => { S.act("section:" + s.id, ""); }
+            Glyph { x: Theme.fluent ? 12px : 14px; y: (parent.height - self.height) / 2; size: Theme.fluent ? 16px : 18px; text: s.icon; filled: s.on; tint: Theme.fluent ? Theme.text : s.on ? Theme.on-soft : Theme.text2; }
+            T { x: Theme.fluent ? 40px : 44px; width: parent.width - 54px; height: 100%; text: s.text; font-weight: Theme.fluent ? 400 : 500; color: Theme.fluent ? Theme.text : s.on ? Theme.on-soft : Theme.text2; }
+        }
+    }
+    if !root.wide: Head {
+        x: root.compact ? 16px : 24px;
+        y: 18px;
+        width: parent.width - 2 * self.x;
+        title: S.section == "" ? L.t("Настройки", "Settings") : S.page-title;
+        back: S.section != "";
+        go-back => { S.act("section:", ""); }
+    }
+    for k in [S.section]: Enter {
+        x: root.side;
+        y: root.wide ? 20px : 62px;
+        width: root.width - root.side;
+        height: root.height - self.y;
+        still: root.new;
+        dy: root.wide ? 28px : 0px;
+        dx: root.wide ? 0px : S.section == "" ? -40px : 40px;
+        Rows {
+            pad: root.compact ? 16px : 24px;
+            lead: root.wide;
+            limit: root.wide ? 824px : 680px;
+            rows: !root.wide && S.section == "" ? S.menu : S.page;
+        }
+    }
+}
+
+export component Routes inherits Rectangle {
+    in property <bool> compact;
+    property <bool> two: root.width >= 900px;
+    property <length> pad: root.compact ? 16px : 24px;
+    property <length> half: root.two ? round(root.width / 1px * 0.45) * 1px : root.width;
+    property <length> edge: root.two ? root.pad : max(root.pad, (root.width - 760px) / 2);
+    if root.two || !S.pane-open: Rectangle {
+        x: 0px;
+        width: root.half;
+        height: root.height;
+        Head {
+            x: root.edge;
+            y: 18px;
+            width: parent.width - 2 * root.edge;
+            title: L.t("Маршруты", "Routes");
+            back: root.compact;
+            go-back => { S.act("nav:settings", ""); }
+            IconBtn { icon: Icons.show-chart; tip: L.t("Куда идёт трафик", "Where traffic goes"); clicked => { S.act("routes:flows", ""); } }
+            Rectangle { width: 4px; }
+            Btn { height: 32px; kind: "main"; icon: Icons.add; text: L.t("Маршрут", "Route"); clicked => { S.act("routes:add", ""); } }
+        }
+        if S.tabs.length > 0: ChipBar {
+            x: root.edge;
+            y: 62px;
+            width: parent.width - 2 * root.edge;
+            for o in S.tabs: Chip { tab: true; text: o.text; on: o.on; clicked => { S.act("routes:tab", o.id); } }
+        }
+        Rows { x: 0px; y: S.tabs.length > 0 ? 102px : 62px; width: parent.width; height: parent.height - self.y; limit: 760px; pad: root.pad; key: S.tabs-at; rows: S.routes; }
+    }
+    if root.two && Theme.fluent: Rectangle { x: root.half; width: 1px; background: Theme.line; }
+    if S.pane-open: Rectangle {
+        x: root.two ? root.half : 0px;
+        width: root.width - self.x;
+        height: root.height;
+        Head {
+            x: root.edge;
+            y: 18px;
+            width: parent.width - 2 * root.edge;
+            title: S.pane-title;
+            back: !root.two || S.pane-back;
+            go-back => { S.act("pane:back", ""); }
+            for o in S.pane-tools: VerticalLayout {
+                alignment: center;
+                if o.kind == "": IconBtn { icon: o.icon; tip: o.text; clicked => { S.act("pane:do", o.id); } }
+                if o.kind == "switch": Press { width: Theme.fluent ? 48px : 56px; height: 32px; ring: 16px; label: o.text; clicked => { S.act("pane:do", o.id); } Switch { x: Theme.fluent ? 6px : 4px; y: Theme.fluent ? 6px : 0px; on: o.on; hot: parent.hot; down: parent.down; } }
+            }
+        }
+        for k in [S.pane-key]: Rectangle {
+            y: 62px;
+            height: parent.height - self.y;
+            if S.pane-hint != "": Input {
+                x: root.edge;
+                y: 0px;
+                width: parent.width - 2 * root.edge;
+                icon: Icons.search;
+                clear: true;
+                auto-focus: true;
+                hint: S.pane-hint;
+                value: S.pane-query;
+                edited(t) => { S.act("pane:query", t); }
+            }
+            if !S.pane-long: Rows { x: 0px; y: 0px; width: parent.width; height: parent.height; limit: 760px; pad: root.pad; rows: S.pane; }
+            if S.pane-long: LongRows { x: 0px; y: 46px; width: parent.width; height: parent.height - self.y; pad: root.edge; rows: S.pane; }
+            for b in S.bar: PaneBar { x: root.edge; y: parent.height - self.height - 16px; width: parent.width - 2 * root.edge; r: b; }
+        }
+    }
+}
+
+component LineView inherits Rectangle {
+    in property <Line> l;
+    property <bool> stacked: root.width < 560px && root.l.time != "";
+    border-radius: Theme.fluent ? 5px : 10px;
+    background: root.l.level == "ERROR" ? Theme.bad-soft : transparent;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        if root.stacked: T { text: root.l.time + "  " + root.l.level; font-size: 12px; font-family: Theme.mono; color: Theme.tone(root.l.tone); }
+        HorizontalLayout {
+            spacing: 10px;
+            if !root.stacked && root.l.time != "": T { width: 62px; text: root.l.time; font-size: 12px; font-family: Theme.mono; color: Theme.text3; vertical-alignment: top; }
+            if !root.stacked && root.l.time != "": T { width: 42px; text: root.l.level; font-size: 12px; font-family: Theme.mono; color: Theme.tone(root.l.tone); vertical-alignment: top; }
+            TextInput { text: root.l.text; read-only: true; single-line: false; wrap: char-wrap; font-size: 12px; font-family: Theme.mono; color: Theme.text; horizontal-stretch: 1; selection-background-color: Theme.accent; selection-foreground-color: Theme.on-accent; }
+        }
+    }
+}
+
+export component LogPage inherits Rectangle {
+    in property <bool> compact;
+    property <length> edge: root.compact ? 16px : 24px;
+    property <bool> narrow: root.width < 700px;
+    property <length> last: list.content-height;
+    function settle() { if (S.log-follow) { list.content-y = min(0px, list.visible-height - list.content-height); } }
+    changed last => { root.settle(); }
+    property <length> room: list.visible-height;
+    changed room => { root.settle(); }
+    property <bool> following: S.log-follow;
+    changed following => { root.settle(); }
+    Head {
+        x: root.edge;
+        y: 18px;
+        width: parent.width - 2 * root.edge;
+        title: L.t("Журнал", "Log");
+        back: root.compact;
+        go-back => { S.act("nav:settings", ""); }
+        if !root.narrow: IconBtn { icon: Icons.vertical-align-bottom; tip: L.t("Следить", "Follow"); on: S.log-follow; clicked => { S.log-follow = !S.log-follow; } }
+        IconBtn { icon: S.log-paused ? Icons.play-arrow : Icons.pause; tip: S.log-paused ? L.t("Продолжить", "Resume") : L.t("Пауза", "Pause"); on: S.log-paused; clicked => { S.act("log:pause", ""); } }
+        if !root.narrow: IconBtn { icon: Icons.bug-report; tip: L.t("Подробный журнал", "Verbose log"); on: S.log-verbose; clicked => { S.act("log:verbose", ""); } }
+        if !root.narrow: IconBtn { icon: Icons.content-copy; tip: L.t("Скопировать", "Copy"); clicked => { S.act("log:copy", ""); } }
+        if !root.narrow: IconBtn { icon: Icons.save; tip: L.t("Сохранить журнал", "Save log"); clicked => { S.act("log:save", ""); } }
+        if !root.narrow: IconBtn { icon: Icons.folder; tip: L.t("Открыть папку", "Open folder"); clicked => { S.act("log:folder", ""); } }
+        if !root.narrow: IconBtn { icon: Icons.delete-sweep; tip: L.t("Очистить", "Clear"); clicked => { S.act("log:clear", ""); } }
+        if root.narrow: IconBtn { icon: Icons.more-vert; tip: L.t("Ещё", "More"); clicked => { S.ask("log:", self.absolute-position.x + self.width, self.absolute-position.y + self.height + 4px); } }
+    }
+    Input {
+        x: root.edge;
+        y: 62px;
+        width: root.narrow ? parent.width - 2 * root.edge : 260px;
+        icon: Icons.search;
+        clear: true;
+        hint: L.t("Фильтр", "Filter");
+        edited(t) => { S.act("log:query", t); }
+    }
+    HorizontalLayout {
+        x: root.narrow ? root.edge : root.edge + 272px;
+        y: root.narrow ? 104px : 65px;
+        height: 28px;
+        spacing: 5px;
+        alignment: start;
+        for o in S.log-levels: Chip { tab: true; text: o.text; on: o.on; clicked => { S.act("log:level", o.id); } }
+    }
+    Rectangle {
+        x: root.edge;
+        y: root.narrow ? 142px : 106px;
+        width: parent.width - 2 * root.edge;
+        height: parent.height - self.y - 16px;
+        border-radius: Theme.fluent ? Theme.section : Theme.sheet;
+        border-width: Theme.fluent ? 1px : 0px;
+        border-color: Theme.line;
+        background: Theme.side;
+        list := ListView {
+            x: Theme.fluent ? 6px : 8px;
+            y: self.x;
+            width: parent.width - 2 * self.x;
+            height: parent.height - 2 * self.x;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: Theme.fluent ? as-needed : always-off;
+            scrolled => { S.log-follow = self.content-y <= self.visible-height - self.content-height + 4px; }
+            for l in S.log: LineView { l: l; }
+        }
+        Rail { x: parent.width - self.width; at <=> list.content-y; view: list.visible-height; whole: list.content-height; }
+        if S.log-empty: T { width: 100%; height: 100%; horizontal-alignment: center; text: S.log-count; color: Theme.text2; }
+        if !S.log-follow && !S.log-empty: Btn { x: parent.width - self.width - 14px; y: parent.height - self.height - 14px; width: self.preferred-width; icon: Icons.arrow-downward; text: L.t("К последним", "To latest"); clicked => { S.log-follow = true; } }
+    }
+}
+
+export component Intro inherits Rectangle {
+    property <string> text;
+    HorizontalLayout {
+        x: parent.width - self.width - 16px;
+        y: 16px;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 4px;
+        IconBtn { icon: Icons.settings; tip: L.t("Настройки", "Settings"); clicked => { S.act("intro:settings", ""); } }
+        IconBtn { icon: Icons.dns; tip: L.t("Добавить сервер", "Add server"); clicked => { S.act("intro:server", ""); } }
+    }
+    VerticalLayout {
+        width: min(400px, parent.width - 40px);
+        height: self.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: max(60px, (parent.height - self.height) / 2 - 20px);
+        spacing: 14px;
+        HorizontalLayout { alignment: center; padding-bottom: 6px; Logo { size: 72px; } }
+        T { text: L.t("Добавьте подписку", "Add a subscription"); font-size: 22px; font-weight: 600; horizontal-alignment: center; }
+        link := Input {
+            hint: L.t("Ссылка на подписку", "Subscription link");
+            auto-focus: true;
+            edited(t) => { root.text = t; }
+            accepted => { if (root.text != "") { S.act("intro:add", root.text); } }
+        }
+        if S.intro-hwid: Btn { height: 36px; kind: "soft"; enabled: !S.intro-busy; text: L.t("Включить HWID и повторить", "Turn on HWID and retry"); clicked => { S.act("intro:hwid", ""); } }
+        Btn { height: 36px; kind: "main"; enabled: !S.intro-busy && root.text != ""; text: S.intro-busy ? L.t("Загрузка…", "Loading…") : L.t("Продолжить", "Continue"); clicked => { S.act("intro:add", root.text); } }
+        if S.intro-back: Btn { height: 36px; kind: "flat"; text: L.t("Отмена", "Cancel"); clicked => { S.act("intro:back", ""); } }
+    }
+}

@@ -5,7 +5,6 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -42,9 +41,8 @@ object TvLink {
         companion object {
             fun of(json: String): Payload? = runCatching {
                 val o = JSONObject(json)
-                val a = o.optJSONArray("subs") ?: JSONArray()
                 Payload(
-                    (0 until a.length()).map { a.getString(it).trim() }.filter { it.startsWith("http://", true) || it.startsWith("https://", true) },
+                    o.optJSONArray("subs").strings().map { it.trim() }.filter(::isHttp),
                     o.optString("servers").takeIf { it.isNotBlank() },
                     o.optString("hwid").trim().takeIf { it.isNotEmpty() && it.length <= 128 }
                 )
@@ -94,10 +92,8 @@ object TvLink {
     }.getOrNull()
 
     suspend fun send(offer: Offer, payload: Payload) = withContext(Dispatchers.IO) {
-        val conn = URL("http://${offer.host}:${offer.port}$PATH").openConnection() as HttpURLConnection
+        val conn = openHttp(URL("http://${offer.host}:${offer.port}$PATH"), 5000, 60_000)
         try {
-            conn.connectTimeout = 5000
-            conn.readTimeout = 60_000
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "text/plain")

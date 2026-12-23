@@ -10,11 +10,14 @@ object GeoWarn {
 
     fun needed(ctx: Context, mode: RoutingMode): Boolean {
         val dir = Geo.dir(ctx)
-        return needed(mode, FILES.filter { File(dir, it).length() > 0 }.toSet())
+        val (have, lost) = FILES.partition { File(dir, it).length() > 0 }
+        if (!needed(mode, have.toSet())) return false
+        val geo = Settings.load(ctx).geoSources
+        return geo.isEmpty() || GeoDat.counts(ctx, geo, lost.map { it.substringBefore('-') to it.substringAfter('-').removeSuffix(".list") }).any { it <= 0 }
     }
 
     fun download(ctx: Context): Boolean {
-        runCatching { Geo.update(ctx, "") }
+        runCatching { Geo.update(ctx) }
         return !needed(ctx, RoutingMode.Smart)
     }
 }

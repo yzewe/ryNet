@@ -1,4 +1,5 @@
 pub mod basic;
+pub mod custom;
 pub mod dial;
 pub mod hysteria;
 pub mod shadowsocks;

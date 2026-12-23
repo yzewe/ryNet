@@ -49,7 +49,7 @@ internal class Deadline(private val until: Long) {
 
     companion object {
         val timer: java.util.concurrent.ScheduledExecutorService =
-            java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "rynet-http-deadline").apply { isDaemon = true } }
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(daemon("rynet-http-deadline"))
     }
 }
 
@@ -97,6 +97,8 @@ data class Profile(
 ) {
     val membersKey: String get() = remarks + MEMBER_SEP
 
+    val usable: Boolean get() = supported && !placeholder
+
     companion object {
         const val MEMBER_SEP = '\u001f'
 
@@ -118,20 +120,6 @@ object Subscription {
     private const val HAPP_AGENT = "Happ/4.3.0"
     private const val MAX_BODY = 32 shl 20
     private const val FETCH_MS = 40_000L
-
-    private fun readLimited(ctx: Context, stream: java.io.InputStream, limit: Int): ByteArray = stream.use { input ->
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(64 * 1024)
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            out.write(buf, 0, n)
-            if (out.size() > limit) error(ctx.getString(R.string.servers_sub_too_large))
-        }
-        out.toByteArray()
-    }
-
-    private fun appVersion(ctx: Context): String = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "0"
 
     fun download(ctx: Context, url: String): Pair<SubInfo, String> = Plugins.idOf(url)?.let { id ->
         val r = Plugins.servers(id)
@@ -202,7 +190,7 @@ object Subscription {
     private fun download(ctx: Context, url: String, network: android.net.Network?): Pair<SubInfo, String> {
         val client = Settings.load(ctx).subClient
         return try {
-            fetch(ctx, url, if (client == SubClient.Happ) HAPP_AGENT else "ryNet/${appVersion(ctx)} (Android ${android.os.Build.VERSION.RELEASE})", network)
+            fetch(ctx, url, if (client == SubClient.Happ) HAPP_AGENT else "ryNet/${ctx.appVersion() ?: "0"} (Android ${android.os.Build.VERSION.RELEASE})", network)
         } catch (e: OnlyStubs) {
             if (client != SubClient.RyNet) throw e.final()
             try {
@@ -221,9 +209,7 @@ object Subscription {
 
     private fun fetch(ctx: Context, url: String, agent: String, network: android.net.Network? = null, origin: String = url, hops: Int = 0): Pair<SubInfo, String> {
         val u = URL(url.trim())
-        val conn = (network?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 20_000
+        val conn = openHttp(u, 15_000, 20_000, network)
         conn.setRequestProperty("User-Agent", agent)
         conn.setRequestProperty("Accept", "application/json, text/plain, */*")
         if (u.host.equals(runCatching { URL(origin.trim()).host }.getOrNull(), ignoreCase = true)) Hwid.apply(ctx, conn)
@@ -242,7 +228,7 @@ object Subscription {
                     return@withDeadline fetch(ctx, next.toString(), agent, network, origin, hops + 1)
                 }
                 if (code != 200) throw HttpStatus(code, ctx.getString(R.string.servers_sub_http_status, code))
-                val text = readLimited(ctx, d.wrap(conn.inputStream), MAX_BODY).decodeToString()
+                val text = d.wrap(conn.inputStream).readLimited(MAX_BODY)?.decodeToString() ?: error(ctx.getString(R.string.servers_sub_too_large))
                 val profiles = runCatching { parse(text) }.getOrElse { if (needHwid) throw hwidError() else throw it }
                 if (profiles.isEmpty()) {
                     if (needHwid) throw hwidError()
@@ -261,29 +247,31 @@ object Subscription {
         }
     }
 
-    private class Parsed(val length: Int, val hash: Int, val ru: Boolean, val profiles: List<Profile>)
+    private class Parsed(val key: String, val profiles: List<Profile>)
 
     @Volatile private var lastParsed: Parsed? = null
 
-    fun parse(text: String): List<Profile> {
-        val ru = Lang.ru
-        lastParsed?.takeIf { it.length == text.length && it.ru == ru && it.hash == text.hashCode() }?.let { return it.profiles }
-        return parseNow(text).also { lastParsed = Parsed(text.length, text.hashCode(), ru, it) }
-    }
+    fun parse(text: String): List<Profile> = parsed("${text.length}:${text.hashCode()}") { Native.describe(text) }
 
-    private fun parseNow(text: String): List<Profile> {
+    fun parse(file: java.io.File): List<Profile> = parsed("${file.path}:${file.length()}:${file.lastModified()}") { Native.describeFile(file.path) }
+
+    private fun parsed(source: String, describe: () -> String): List<Profile> {
+        val key = "$source:${Lang.ru}"
+        lastParsed?.takeIf { it.key == key }?.let { return it.profiles }
         Native.syncLanguage()
-        val arr = runCatching { JSONArray(Native.describe(text)) }
+        val arr = runCatching { JSONArray(describe()) }
             .getOrElse { e ->
                 throw NotSubscription("clash" in e.message.orEmpty())
             }
-        return (0 until arr.length()).map { profile(arr.getJSONObject(it)) }
+        return (0 until arr.length()).map { profile(arr.getJSONObject(it)) }.also { lastParsed = Parsed(key, it) }
     }
+
+    private val MARK = Regex("\\s*\\[(Резерв|Для игр|Каскад)]")
 
     private fun profile(o: JSONObject): Profile {
         val remarks = o.optString("remarks")
         val (flag, full) = splitFlag(remarks)
-        val name = full.replace(Regex("\\s*\\[(Резерв|Для игр|Каскад)]"), "").trim().ifEmpty { remarks.trim() }
+        val name = full.replace(MARK, "").trim().ifEmpty { remarks.trim() }
         val group = when {
             remarks.contains("Автовыбор") -> Group.Auto
             remarks.contains("Для игр") -> Group.Games
@@ -292,7 +280,6 @@ object Subscription {
             remarks.contains("Резерв") -> Group.Reserve
             else -> Group.Main
         }
-        val hosts = o.optJSONArray("hosts")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
         return Profile(
             remarks = remarks,
             name = name,
@@ -300,21 +287,20 @@ object Subscription {
             group = group,
             kind = o.optString("kind"),
             supported = o.optBoolean("supported"),
-            hosts = hosts,
-            description = o.optString("description").takeIf { !o.isNull("description") && it.isNotBlank() },
+            hosts = o.optJSONArray("hosts").strings(),
+            description = o.text("description"),
             placeholder = o.optBoolean("placeholder"),
-            server = o.optString("server").takeIf { !o.isNull("server") && it.isNotBlank() },
-            reason = o.optString("reason").takeIf { !o.isNull("reason") && it.isNotBlank() },
-            link = o.optString("link").takeIf { !o.isNull("link") && it.isNotBlank() },
-            sni = o.optString("sni").takeIf { !o.isNull("sni") && it.isNotBlank() },
-            fingerprint = o.optString("fp").takeIf { !o.isNull("fp") && it.isNotBlank() }
+            server = o.text("server"),
+            reason = o.text("reason"),
+            link = o.text("link"),
+            sni = o.text("sni"),
+            fingerprint = o.text("fp")
         ).let { p -> p.copy(members = members(o, p)) }
     }
 
     private fun members(o: JSONObject, parent: Profile): List<Profile> {
         val a = o.optJSONArray("members") ?: return emptyList()
-        return (0 until a.length()).map { i ->
-            val m = a.getJSONObject(i)
+        return (0 until a.length()).map(a::getJSONObject).map { m ->
             val tag = m.optString("tag")
             val (flag, name) = splitFlag(tag)
             Profile(
@@ -325,11 +311,11 @@ object Subscription {
                 kind = m.optString("kind"),
                 supported = m.optBoolean("supported"),
                 hosts = parent.hosts,
-                server = m.optString("server").takeIf { !m.isNull("server") && it.isNotBlank() },
-                reason = m.optString("reason").takeIf { !m.isNull("reason") && it.isNotBlank() },
-                link = m.optString("link").takeIf { !m.isNull("link") && it.isNotBlank() },
-                sni = m.optString("sni").takeIf { !m.isNull("sni") && it.isNotBlank() },
-                fingerprint = m.optString("fp").takeIf { !m.isNull("fp") && it.isNotBlank() }
+                server = m.text("server"),
+                reason = m.text("reason"),
+                link = m.text("link"),
+                sni = m.text("sni"),
+                fingerprint = m.text("fp")
             )
         }
     }
@@ -473,6 +459,7 @@ object Subscription {
         }
         val inBody = bodyHeaders(plain)
         fun h(name: String): String? = conn.getHeaderField(name) ?: inBody[name]
+        fun link(name: String): String? = h(name)?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         val routingLink = h("routing") ?: plain.lineSequence().map { it.trim() }.firstOrNull { ROUTING_LINE.containsMatchIn(it) }
         val ui = h("subscription-userinfo").orEmpty().split(';')
             .mapNotNull { kv -> kv.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to (it[1].trim().toLongOrNull() ?: 0L) } }
@@ -487,8 +474,8 @@ object Subscription {
             updatedAt = System.currentTimeMillis(),
             updateIntervalHours = h("profile-update-interval")?.trim()?.toIntOrNull(),
             announce = b64(h("announce")),
-            supportUrl = h("support-url")?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
-            webPage = h("profile-web-page-url")?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
+            supportUrl = link("support-url"),
+            webPage = link("profile-web-page-url"),
             routing = happRouting(routingLink)
         )
     }
@@ -508,9 +495,9 @@ object Subscription {
         expire = o.optLong("expire"),
         updatedAt = o.optLong("updatedAt"),
         updateIntervalHours = if (o.has("updateIntervalHours") && !o.isNull("updateIntervalHours")) o.optInt("updateIntervalHours") else null,
-        announce = o.optString("announce").takeIf { !o.isNull("announce") && it.isNotBlank() },
-        supportUrl = o.optString("supportUrl").takeIf { !o.isNull("supportUrl") && it.isNotBlank() },
-        webPage = o.optString("webPage").takeIf { !o.isNull("webPage") && it.isNotBlank() },
-        routing = o.optString("routing").takeIf { !o.isNull("routing") && it.isNotBlank() }
+        announce = o.text("announce"),
+        supportUrl = o.text("supportUrl"),
+        webPage = o.text("webPage"),
+        routing = o.text("routing")
     )
 }

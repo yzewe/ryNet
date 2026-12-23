@@ -51,11 +51,15 @@ pub fn account_number(raw: &str) -> sdk::Result<String> {
 }
 
 fn tag(account: &str) -> String {
-    crypto::hash(crypto::hash::SHA256, account.as_bytes())[..8].iter().map(|b| format!("{b:02x}")).collect()
+    sdk::hex(&crypto::hash(crypto::hash::SHA256, account.as_bytes())[..8])
 }
 
 fn stored() -> Option<Device> {
     Device::from_json(&sdk::json_from_slice(&sdk::kv::get(DEVICE)?)?)
+}
+
+fn odd_answer() -> String {
+    sdk::t("Mullvad ответил с ошибкой. Повторите позже", "Mullvad answered with an error. Try again later")
 }
 
 fn api_error(status: u16, body: &[u8]) -> sdk::Error {
@@ -65,7 +69,7 @@ fn api_error(status: u16, body: &[u8]) -> sdk::Error {
         (_, "MAX_DEVICES_REACHED") => sdk::t("На аккаунте уже 5 устройств. Удалите одно на mullvad.net", "This account already has 5 devices. Remove one at mullvad.net"),
         (_, "INVALID_ACCOUNT") | (401 | 404, _) => sdk::t("Mullvad не нашёл такой номер. Проверьте цифры", "Mullvad doesn't know this number. Check the digits"),
         (429, _) => sdk::t("Mullvad просит подождать. Повторите через минуту", "Mullvad asks to wait. Try again in a minute"),
-        _ => format!("{} (HTTP {status})", sdk::t("Mullvad ответил с ошибкой. Повторите позже", "Mullvad answered with an error. Try again later")),
+        _ => format!("{} (HTTP {status})", odd_answer()),
     };
     sdk::Error::new(text)
 }
@@ -86,14 +90,14 @@ async fn call(method: &str, path: &str, token: Option<&str>, body: Option<Value>
 
 async fn token(account: &str) -> sdk::Result<String> {
     let v = call("POST", "/auth/v1/token", None, Some(json!({ "account_number": account }))).await?;
-    v["access_token"].as_str().map(String::from).ok_or_else(|| sdk::Error::new(sdk::t("Mullvad ответил с ошибкой. Повторите позже", "Mullvad answered with an error. Try again later")))
+    v["access_token"].as_str().map(String::from).ok_or_else(|| sdk::Error::new(odd_answer()))
 }
 
 async fn register(account: &str, token: &str) -> sdk::Result<Device> {
     let secret = crypto::random_key();
     let public = crypto::x25519_public(&secret);
     let v = call("POST", "/accounts/v1/devices", Some(token), Some(json!({ "pubkey": b64::encode(&public), "hijack_dns": false }))).await?;
-    let v4 = v["ipv4_address"].as_str().ok_or_else(|| sdk::Error::new(sdk::t("Mullvad ответил с ошибкой. Повторите позже", "Mullvad answered with an error. Try again later")))?;
+    let v4 = v["ipv4_address"].as_str().ok_or_else(|| sdk::Error::new(odd_answer()))?;
     let d = Device {
         private: b64::encode(&secret),
         v4: v4.into(),
@@ -250,10 +254,7 @@ impl Plugin for Mullvad {
 sdk::export!(Mullvad);
 
 pub fn parse_link(link: &str) -> sdk::Result<Value> {
-    let l = sdk::link::Link::parse(link).ok_or_else(|| sdk::Error::invalid("not a link"))?;
-    if l.scheme != "mullvad" {
-        return Err(sdk::Error::invalid("not a mullvad link"));
-    }
+    let l = sdk::link::Link::parse_as(link, &["mullvad"], "not a mullvad link")?;
     let pk = l.any(&["pk", "public_key"]).ok_or_else(|| sdk::Error::invalid("no server key (pk)"))?;
     Ok(json!({
         "name": if l.name.is_empty() { l.host.clone() } else { l.name.clone() },

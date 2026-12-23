@@ -1,15 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_routing_smart">Smart</string>
-    <string name="settings_routing_smart_summary">Russian sites and local network go direct</string>
-    <string name="settings_routing_subscription">From subscription</string>
-    <string name="settings_routing_subscription_summary">Rules from the subscription</string>
-    <string name="settings_routing_global">All traffic</string>
-    <string name="settings_routing_global_summary">All traffic through VPN</string>
-    <string name="settings_routing_custom">Custom</string>
-    <string name="settings_routing_custom_summary">Only your own rules</string>
-    <string name="settings_routing_direct">Rules only</string>
-    <string name="settings_routing_direct_summary">All direct, only rules use the VPN</string>
     <string name="settings_ping_mode_tcp">TCP</string>
     <string name="settings_ping_mode_tcp_summary">Connection to the server</string>
     <string name="settings_ping_mode_icmp">ICMP</string>
@@ -76,13 +66,20 @@
     <string name="settings_app_off_screen">30 min after screen off</string>
     <string name="settings_app_never">Never</string>
     <string name="settings_app_autostart">Auto-connect on launch</string>
-    <string name="settings_app_autostart_summary">Connect VPN right after phone reboot</string>
+    <string name="settings_app_autostart_summary">Connect VPN right after a reboot</string>
     <string name="settings_app_background">Stay awake in background</string>
     <string name="settings_app_background_summary">Keeps connection off-screen, higher battery drain</string>
     <string name="settings_app_remote">External control</string>
     <string name="settings_app_remote_summary">Tasker and MacroDroid can turn the VPN on and off</string>
     <string name="settings_app_send_logs">Send logs</string>
     <string name="settings_app_send_logs_summary">Detailed reports help fix bugs faster</string>
+    <string name="settings_system">System</string>
+    <string name="settings_system_battery">No battery restrictions</string>
+    <string name="settings_system_battery_summary">The system stops the VPN in the background less often</string>
+    <string name="settings_system_always_on">Always-on VPN</string>
+    <string name="settings_system_always_on_summary">The system starts the VPN itself and can block internet without it</string>
+    <string name="settings_system_tile">Quick Settings tile</string>
+    <string name="settings_system_tile_summary">Add a VPN button to Quick Settings</string>
     <string name="settings_app_notification">Notification</string>
     <string name="settings_app_notify_details">Detailed notification</string>
     <string name="settings_app_notify_details_summary">Speed and traffic right in the notification</string>
@@ -90,10 +87,6 @@
     <string name="settings_app_live_update_summary">Connection info in the status bar</string>
     <string name="settings_app_live_update_off">Live Update is off in system settings</string>
     <string name="settings_app_live_update_off_summary">Tap to allow it for ryNet</string>
-    <string name="settings_routing">Routing</string>
-    <string name="settings_rules">Rules</string>
-    <string name="settings_rules_direct">Which sites and apps use the VPN</string>
-    <string name="settings_rules_custom">Custom rules for sites and apps</string>
     <string name="settings_servers_view">List view</string>
     <string name="settings_servers_columns">Columns</string>
     <string name="settings_servers_exit_flag">Flag by exit IP</string>
@@ -180,7 +173,7 @@
     <string name="settings_icon_keep">Keep this one</string>
     <string name="settings_icon_apply">Apply</string>
     <string name="settings_backup_part_subs">Subscriptions and selected server</string>
-    <string name="settings_backup_part_routing">Routing and custom rules</string>
+    <string name="settings_backup_part_routing">Routes</string>
     <string name="settings_backup_part_network">Network: chain, fragmentation, MTU</string>
     <string name="settings_backup_part_ping">Ping and server health check</string>
     <string name="settings_backup_part_sub_settings">Subscription updates and HWID</string>
@@ -271,7 +264,7 @@
     <string name="settings_onboarding_field">Subscription or server</string>
     <string name="settings_onboarding_paste">Paste</string>
     <string name="settings_onboarding_fix_hwid">Send device ID (HWID) and retry</string>
-    <string name="settings_onboarding_scan">Scan QR code</string>
+    <string name="settings_onboarding_qr">QR code</string>
     <string name="settings_onboarding_continue">Continue</string>
     <string name="settings_tv_waiting">Scan with your phone camera</string>
     <string name="settings_tv_busy">Receiving subscriptions…</string>
@@ -299,10 +292,6 @@
     <string name="settings_back">Back</string>
     <string name="settings_search_hint">Country, city or protocol</string>
     <string name="settings_search_clear">Clear</string>
-    <plurals name="settings_rules_count">
-        <item quantity="one">%1$d rule</item>
-        <item quantity="other">%1$d rules</item>
-    </plurals>
     <plurals name="settings_backup_subs_count">
         <item quantity="one">%1$d subscription</item>
         <item quantity="other">%1$d subscriptions</item>
@@ -310,7 +299,7 @@
     <string name="settings_view_groups">By groups</string>
     <string name="settings_view_single">Single list</string>
     <string name="settings_page_network">Network</string>
-    <string name="settings_page_network_summary">Routing, DNS, anti-censorship</string>
+    <string name="settings_page_network_summary">Routes, DNS, anti-censorship</string>
     <string name="settings_page_servers">Servers</string>
     <string name="settings_page_servers_summary">List view and sorting</string>
     <string name="settings_page_ping">Ping and checks</string>

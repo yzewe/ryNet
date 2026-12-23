@@ -21,11 +21,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -37,9 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,6 +48,7 @@ import dev.yzewe.rynet.data.Sub
 import dev.yzewe.rynet.data.Subs
 import dev.yzewe.rynet.data.TvLink
 import dev.yzewe.rynet.data.hostOf
+import dev.yzewe.rynet.data.isHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,7 +132,7 @@ fun TvSendSheet(offer: TvLink.Offer, subs: List<Sub>, onDismiss: () -> Unit) {
     var syncHwid by rememberSaveable { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var dismiss by remember { mutableStateOf(0L) }
-    val newUrl = extra.trim().takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+    val newUrl = extra.trim().takeIf(::isHttp)
     val ready = !sending && (picked.isNotEmpty() || newUrl != null)
     val send = {
         sending = true
@@ -174,7 +171,7 @@ fun TvSendSheet(offer: TvLink.Offer, subs: List<Sub>, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(ButtonDefaults.MediumContainerHeight)
             ) {
                 if (sending) {
-                    LoadingIndicator(Modifier.size(28.dp), color = MaterialTheme.colorScheme.onPrimary)
+                    LoadingIndicator(Modifier.size(28.dp))
                 } else {
                     Text(stringResource(R.string.settings_tv_send), style = MaterialTheme.typography.labelLarge)
                 }
@@ -212,7 +209,6 @@ internal fun TvSendForm(
                     val on = s.id in picked
                     Item(
                         if (Local.isLocal(s)) Glyph.List else Glyph.Link,
-                        MaterialShapes.Circle,
                         s.info.title?.takeIf { it.isNotBlank() } ?: if (Local.isLocal(s)) stringResource(R.string.settings_tv_my_servers) else hostOf(s.info.url),
                         if (Local.isLocal(s) || s.info.title.isNullOrBlank()) null else hostOf(s.info.url),
                         on
@@ -228,18 +224,13 @@ internal fun TvSendForm(
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             shape = RoundedCornerShape(Segments.Outer),
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                focusedContainerColor = MaterialTheme.colorScheme.card,
-                unfocusedContainerColor = MaterialTheme.colorScheme.card
-            ),
+            colors = fieldColors(MaterialTheme.colorScheme.card),
             modifier = Modifier.fillMaxWidth().remoteField(RoundedCornerShape(Segments.Outer))
         )
         Spacer(Modifier.height(20.dp))
         Group(
             listOf(
-                Item(Glyph.Smartphone, MaterialShapes.Circle, stringResource(R.string.settings_tv_sync_hwid), null, syncHwid, onClick = onSyncHwid)
+                Item(Glyph.Smartphone, stringResource(R.string.settings_tv_sync_hwid), null, syncHwid, onClick = onSyncHwid)
             )
         )
         Spacer(Modifier.height(8.dp))

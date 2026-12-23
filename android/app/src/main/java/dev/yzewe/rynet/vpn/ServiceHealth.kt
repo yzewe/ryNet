@@ -1,80 +1,35 @@
 package dev.yzewe.rynet.vpn
 
-import android.app.AlarmManager
-import android.app.KeyguardManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
-import android.net.IpPrefix
-import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
-import android.net.VpnService
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
-import dev.yzewe.rynet.Lang
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.core.CaRoots
 import dev.yzewe.rynet.core.Native
-import dev.yzewe.rynet.core.PingSink
-import dev.yzewe.rynet.core.SpeedSink
-import dev.yzewe.rynet.data.AppIcon
 import dev.yzewe.rynet.data.AutoSelect
-import dev.yzewe.rynet.data.AutoState
-import dev.yzewe.rynet.data.CoreProc
 import dev.yzewe.rynet.data.CoreStats
-import dev.yzewe.rynet.data.Countries
 import dev.yzewe.rynet.data.Diag
-import dev.yzewe.rynet.data.Geo
-import dev.yzewe.rynet.data.GeoDat
-import dev.yzewe.rynet.data.Local
 import dev.yzewe.rynet.data.NetMode
 import dev.yzewe.rynet.data.PingMode
 import dev.yzewe.rynet.data.Pings
-import dev.yzewe.rynet.data.Profile
-import dev.yzewe.rynet.data.Reports
 import dev.yzewe.rynet.data.Selection
 import dev.yzewe.rynet.data.Settings
-import dev.yzewe.rynet.data.SpeedResult
-import dev.yzewe.rynet.data.SpeedRun
-import dev.yzewe.rynet.data.SpeedTest
 import dev.yzewe.rynet.data.Status
-import dev.yzewe.rynet.data.Store
 import dev.yzewe.rynet.data.Subs
-import dev.yzewe.rynet.data.Subscription
-import dev.yzewe.rynet.data.TunRoutes
 import dev.yzewe.rynet.data.Tune
 import dev.yzewe.rynet.data.VpnState
-import dev.yzewe.rynet.data.WhitelistMode
-import dev.yzewe.rynet.data.byRemarks
 import dev.yzewe.rynet.ui.HomeActivity
-import dev.yzewe.rynet.ui.Seed
 import dev.yzewe.rynet.vpn.RynetService.AutoWhy
-import dev.yzewe.rynet.vpn.RynetService.Companion.ACTION_CONNECT
-import dev.yzewe.rynet.vpn.RynetService.Companion.ACTION_DISCONNECT
 import dev.yzewe.rynet.vpn.RynetService.Companion.AUTO_SWITCH_CANDIDATES
-import dev.yzewe.rynet.vpn.RynetService.Companion.EXTRA_PROFILE
-import dev.yzewe.rynet.vpn.RynetService.Companion.EXTRA_REASON
-import dev.yzewe.rynet.vpn.RynetService.Companion.EXTRA_SUB
 import dev.yzewe.rynet.vpn.RynetService.Companion.FAILING_ALERT_ID
-import dev.yzewe.rynet.vpn.RynetService.Companion.FAILING_CHECK_MS
+import dev.yzewe.rynet.vpn.RynetService.Companion.FAILING_ALERT_MS
 import dev.yzewe.rynet.vpn.RynetService.Companion.NOTIFICATION_ID
 import dev.yzewe.rynet.vpn.RynetService.Companion.failoverRounds
 import dev.yzewe.rynet.vpn.RynetService.Companion.underlying
 import dev.yzewe.rynet.vpn.RynetService.Live
-import java.net.Inet4Address
-import java.net.InetAddress
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -84,17 +39,20 @@ internal fun RynetService.checkHealth() {
     val hg = healthGen
     val settings = Settings.load(this)
     if (!settings.healthCheck) return
-    if (getSystemService(android.os.PowerManager::class.java).isDeviceIdleMode) {
-        main.post { if (gen == generation && hg == healthGen) main.postDelayed(health, settings.healthSec.coerceAtLeast(Settings.HEALTH_MIN_SEC) * 1000L) }
-        return
+    fun again(first: () -> Unit = {}) {
+        main.post {
+            if (gen != generation || hg != healthGen) return@post
+            first()
+            main.postDelayed(health, settings.healthSec.coerceAtLeast(Settings.HEALTH_MIN_SEC) * 1000L)
+        }
     }
-    val stats = (statsMap ?: CoreStats.open(this)?.also { statsMap = it })?.read()
+    if (getSystemService(android.os.PowerManager::class.java).isDeviceIdleMode || underlying() == null) return again()
+    val stats = coreStats()
     val mark = healthMark
     healthMark = stats
     CoreStats.healthSkip(mark, stats)?.let { skip ->
         Diag.event(this, "vpn", "state" to "check_skipped", "why" to skip.why, "tried" to skip.tried, "ok" to skip.ok)
-        main.post { if (gen == generation && hg == healthGen) main.postDelayed(health, settings.healthSec.coerceAtLeast(Settings.HEALTH_MIN_SEC) * 1000L) }
-        return
+        return again()
     }
     var why: String? = null
     for (attempt in 0 until 2) {
@@ -112,24 +70,14 @@ internal fun RynetService.checkHealth() {
     }
     trimSoon()
     if (gen != generation) return
-    if (why == null) {
-        main.post { if (gen == generation && hg == healthGen) main.postDelayed(health, settings.healthSec.coerceAtLeast(Settings.HEALTH_MIN_SEC) * 1000L) }
-        return
-    }
+    if (why == null) return again()
     Diag.event(this, "vpn", "state" to "dead", "error" to why)
     if (settings.autoSelect) {
         lastAutoSwitch = SystemClock.elapsedRealtime()
         autoCheck(AutoWhy.Dead, why)
         return
     }
-    if (settings.healthIdle) {
-        main.post {
-            if (gen != generation || hg != healthGen) return@post
-            notifyDead(why)
-            main.postDelayed(health, settings.healthSec.coerceAtLeast(Settings.HEALTH_MIN_SEC) * 1000L)
-        }
-        return
-    }
+    if (settings.healthIdle) return again { notifyDead(why) }
     if (settings.autoSwitch && switchAway(l, why, gen, verified = true)) return
     main.post {
         if (gen != generation) return@post
@@ -138,11 +86,14 @@ internal fun RynetService.checkHealth() {
     }
 }
 
-internal fun RynetService.probe(l: Live, settings: Settings): Any? = runCatching {
+private fun RynetService.pingVia(file: String, names: List<String>, exit: Selection?, settings: Settings): JSONObject {
     CaRoots.ensure()
-    val tune = Tune.json(this, settings, chain = true, exit = Selection(l.sub, l.profile), servers = false).toString()
-    val body = Subs.body(this, l.sub) ?: return@runCatching null
-    JSONObject(Native.ping(this, body, JSONArray(listOf(l.profile)).toString(), PingMode.Proxy.code, 1, (settings.pingTimeout * 1000).coerceAtLeast(5000), null, settings.pingUrl, tune)).opt(l.profile)
+    val tune = Tune.json(this, settings, chain = exit != null, exit = exit, servers = false).toString()
+    return JSONObject(Native.ping(this, file, JSONArray(names).toString(), PingMode.Proxy.code, names.size.coerceIn(1, AUTO_SWITCH_CANDIDATES), (settings.pingTimeout * 1000).coerceAtLeast(5000), null, settings.pingUrl, tune))
+}
+
+internal fun RynetService.probe(l: Live, settings: Settings): Any? = runCatching {
+    Subs.source(this, l.sub)?.let { pingVia(it, listOf(l.profile), Selection(l.sub, l.profile), settings).opt(l.profile) }
 }.getOrNull()
 
 internal fun RynetService.answers(l: Live, settings: Settings): Boolean = (probe(l, settings) as? Number)?.toInt()?.let { it >= 0 } == true
@@ -150,18 +101,12 @@ internal fun RynetService.answers(l: Live, settings: Settings): Boolean = (probe
 internal fun RynetService.coreStats() = (statsMap ?: CoreStats.open(this)?.also { statsMap = it })?.read()
 
 internal fun RynetService.showFailing(l: Live) {
-    if (destroyed || live !== l) return
-    val first = failingLive !== l
+    if (destroyed || !serverFailing || live !== l || failingLive === l) return
     failingLive = l
-    failingMark = coreStats()
-    failingProgress = 0
-    if (first) {
-        failingSince = SystemClock.elapsedRealtime()
-        failingAlerted = false
-    }
+    failingCore = coreStats()?.generation
+    failingAlerted = false
     main.removeCallbacks(failingCheck)
-    main.postDelayed(failingCheck, FAILING_CHECK_MS)
-    if (!first) return
+    main.postDelayed(failingCheck, FAILING_ALERT_MS)
     Diag.event(this, "vpn", "state" to "failing_shown", "profile" to l.profile)
     VpnState.publish(this, VpnState(Status.On, l.profile, l.since, failing = true))
     showOngoing()
@@ -193,46 +138,29 @@ internal fun RynetService.showOngoing() {
 
 internal fun RynetService.failingNotice(b: Notification.Builder, connected: Boolean) {
     val l = failingLive?.takeIf { connected && it === live } ?: return
-    val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    val again = Intent(this, RynetService::class.java).setAction(ACTION_CONNECT).putExtra(EXTRA_SUB, l.sub).putExtra(EXTRA_PROFILE, l.profile)
-    val retry = if (Build.VERSION.SDK_INT >= 26) PendingIntent.getForegroundService(this, 7, again, flags) else PendingIntent.getService(this, 7, again, flags)
-    val pick = PendingIntent.getActivity(
-        this,
-        8,
-        Intent(this, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_SERVERS, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        flags
-    )
-    val stop = PendingIntent.getService(
-        this,
-        1,
-        Intent(this, RynetService::class.java).setAction(ACTION_DISCONNECT).putExtra(EXTRA_REASON, "notification"),
-        PendingIntent.FLAG_IMMUTABLE
-    )
     b.setContentTitle(getString(R.string.notif_server_down))
     if (!Settings.load(this).notifyDetails) b.setContentText(l.title) else b.setSubText(null)
     b.setActions(
-        Notification.Action.Builder(null, getString(R.string.notif_retry), retry).build(),
-        Notification.Action.Builder(null, getString(R.string.notif_another_server), pick).build(),
-        Notification.Action.Builder(null, getString(R.string.disconnect), stop).build()
+        action(R.string.notif_retry, reconnect(7, Selection(l.sub, l.profile))),
+        action(R.string.notif_another_server, openHome(8, HomeActivity.EXTRA_SERVERS)),
+        action(R.string.disconnect, turnOff(1))
     )
 }
 
 internal fun RynetService.switchAway(l: Live, why: String, gen: Int, verified: Boolean, retry: Int = 0): Boolean {
     lastAutoSwitch = SystemClock.elapsedRealtime()
     val cm = getSystemService(ConnectivityManager::class.java)
-    val validated = underlying()?.let { cm.getNetworkCapabilities(it) }?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    val caps = underlying()?.let { cm.getNetworkCapabilities(it) }
     switchMissed = null
-    if (!validated) {
+    if (caps == null || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) {
         Diag.event(this, "vpn", "state" to "auto-switch", "result" to "no network")
         switchMissed = "no network"
         return false
     }
     val settings = Settings.load(this)
-    val body = Subs.body(this, l.sub) ?: return false
+    val file = Subs.source(this, l.sub) ?: return false
     fun probe(names: List<String>, exit: Selection?): Map<String, Int> = runCatching {
-        CaRoots.ensure()
-        val tune = Tune.json(this, settings, chain = exit != null, exit = exit, servers = false).toString()
-        val json = JSONObject(Native.ping(this, body, JSONArray(names).toString(), PingMode.Proxy.code, names.size.coerceIn(1, AUTO_SWITCH_CANDIDATES), (settings.pingTimeout * 1000).coerceAtLeast(5000), null, settings.pingUrl, tune))
+        val json = pingVia(file, names, exit, settings)
         names.associateWith { (json.opt(it) as? Number)?.toInt() ?: -1 }
     }.getOrDefault(emptyMap())
     if (!verified && (probe(listOf(l.profile), Selection(l.sub, l.profile))[l.profile] ?: -1) >= 0) {
@@ -242,8 +170,7 @@ internal fun RynetService.switchAway(l: Live, why: String, gen: Int, verified: B
     }
     val pings = Pings.forSub(this, l.sub).results
     val netMode = AutoSelect.load(this)?.mode
-    val title = Subs.list(this).firstOrNull { it.id == l.sub }?.info?.title
-    val others = Subscription.parse(body).filter {
+    val others = Subs.servers(this, l.sub).filter {
         it.supported && it.remarks != l.profile &&
             !AutoSelect.heldBack(settings, netMode ?: NetMode.Free, AutoSelect.reserve(settings, l.sub, it))
     }
@@ -251,7 +178,7 @@ internal fun RynetService.switchAway(l: Live, why: String, gen: Int, verified: B
         emptySet()
     } else {
         val learned = AutoSelect.learned(this)
-        others.filter { forWhitelists(settings, l.sub, title, it, learned) }.map { it.remarks }.toSet()
+        others.filter { forWhitelists(settings, l.sub, it, learned) }.map { it.remarks }.toSet()
     }
     var best: String? = null
     for (round in failoverRounds(others.map { it.remarks }, pings, lastResort, AUTO_SWITCH_CANDIDATES)) {
@@ -276,6 +203,8 @@ internal fun RynetService.switchAway(l: Live, why: String, gen: Int, verified: B
 }
 
 internal fun RynetService.publishPing(ms: Int) {
-    val s = VpnState.load(this)
-    if (s.status == Status.On && s.ping != ms) VpnState.publish(this, s.copy(ping = ms))
+    main.post {
+        val s = VpnState.load(this)
+        if (live != null && s.status == Status.On && s.ping != ms) VpnState.publish(this, s.copy(ping = ms))
+    }
 }

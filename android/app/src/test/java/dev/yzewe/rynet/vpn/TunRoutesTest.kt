@@ -1,12 +1,13 @@
 package dev.yzewe.rynet.vpn
 
-import dev.yzewe.rynet.data.Rule
+import dev.yzewe.rynet.data.Part
+import dev.yzewe.rynet.data.Route
+import dev.yzewe.rynet.data.Routes
 import dev.yzewe.rynet.data.RuleAction
-import dev.yzewe.rynet.data.RuleKind
-import dev.yzewe.rynet.data.RuleSet
 import dev.yzewe.rynet.data.Selection
 import dev.yzewe.rynet.data.Settings
 import dev.yzewe.rynet.data.TunRoutes
+import dev.yzewe.rynet.data.What
 import java.net.InetAddress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,6 +17,7 @@ import org.junit.Test
 
 class TunRoutesTest {
     private val server = Selection("test", "server")
+    private fun net(vararg v: String) = Route("net", action = RuleAction.Server, servers = listOf(server), what = What.of(Part.Net, *v))
     private fun includes(routes: List<Pair<String, Int>>, address: String): Boolean {
         val ip = InetAddress.getByName(address).address
         return routes.any { (base, length) ->
@@ -28,16 +30,7 @@ class TunRoutesTest {
 
     @Test fun tailnetRoutesStayInTunOnModernAndLegacyAndroid() {
         val routes = TunRoutes.of(
-            Settings(
-                sets = listOf(
-                    RuleSet(
-                        "tailscale",
-                        action = RuleAction.Server,
-                        server = server,
-                        ips = listOf("100.64.0.0/10", "fd7a:115c:a1e0::/48")
-                    )
-                )
-            )
+            Settings(routes = listOf(net("100.64.0.0/10", "fd7a:115c:a1e0::/48")))
         )
         assertFalse(includes(routes.excluded, "100.100.100.100"))
         assertTrue(includes(RynetService.routesExcept(routes.excluded), "100.100.100.100"))
@@ -47,7 +40,7 @@ class TunRoutesTest {
     }
 
     @Test fun explicitLanServerRuleCarvesOnlyItsNetworkOutOfExclusions() {
-        val routes = TunRoutes.of(Settings(rules = listOf(Rule(RuleKind.Ip, "192.168.20.0/24", RuleAction.Server, server))))
+        val routes = TunRoutes.of(Settings(routes = listOf(net("192.168.20.0/24"))))
         assertFalse(includes(routes.excluded, "192.168.20.42"))
         assertTrue(includes(routes.excluded, "192.168.21.42"))
         assertTrue(includes(RynetService.routesExcept(routes.excluded), "192.168.20.42"))
@@ -55,7 +48,7 @@ class TunRoutesTest {
     }
 
     @Test fun rawProxyAndRejectRulesAlsoOverrideExclusions() {
-        val routes = TunRoutes.of(Settings(userRules = "IP-CIDR,10.1.0.0/16,PROXY\nIP-CIDR,172.16.10.0/24,REJECT\nIP-CIDR,192.168.0.0/16,DIRECT"))
+        val routes = TunRoutes.of(Settings(routes = listOf(Routes.text("t", "IP-CIDR,10.1.0.0/16,PROXY\nIP-CIDR,172.16.10.0/24,REJECT\nIP-CIDR,192.168.0.0/16,DIRECT"))))
         assertFalse(includes(routes.excluded, "10.1.2.3"))
         assertFalse(includes(routes.excluded, "172.16.10.2"))
         assertTrue(includes(routes.excluded, "10.2.2.3"))
@@ -63,15 +56,9 @@ class TunRoutesTest {
     }
 
     @Test fun disabledSetDoesNotEnableIpv6OrChangeRoutes() {
-        val set = RuleSet(
-            "tailscale",
-            enabled = false,
-            action = RuleAction.Server,
-            server = server,
-            ips = listOf("192.168.0.0/16", "fd7a:115c:a1e0::/48")
-        )
-        assertEquals(TunRoutes.of(Settings()), TunRoutes.of(Settings(sets = listOf(set))))
-        assertNotEquals(TunRoutes.of(Settings()), TunRoutes.of(Settings(sets = listOf(set.copy(enabled = true)))))
+        val route = net("192.168.0.0/16", "fd7a:115c:a1e0::/48").copy(enabled = false)
+        assertEquals(TunRoutes.of(Settings()), TunRoutes.of(Settings(routes = listOf(route))))
+        assertNotEquals(TunRoutes.of(Settings()), TunRoutes.of(Settings(routes = listOf(route.copy(enabled = true)))))
     }
 
     @Test fun restOfIpv6IsRejectedOnceAnIpv6RuleTurnsTheFamilyOn() {
@@ -82,7 +69,7 @@ class TunRoutesTest {
         assertEquals("$v6\n${TunRoutes.V6_REST}", TunRoutes.guarded(v6))
         assertEquals("$v6\n${TunRoutes.V6_REST}\nMATCH,DIRECT\nDOMAIN,late.test,PROXY", TunRoutes.guarded("$v6\nMATCH,DIRECT\nDOMAIN,late.test,PROXY"))
         assertEquals("$v6\n${TunRoutes.V6_REST}\n- match,PROXY", TunRoutes.guarded("$v6\n- match,PROXY"))
-        val set = Settings(sets = listOf(RuleSet("tailscale", action = RuleAction.Server, server = server, ips = listOf("fd7a:115c:a1e0::/48"))))
+        val set = Settings(routes = listOf(net("fd7a:115c:a1e0::/48")))
         assertTrue(TunRoutes.guarded(set.effectiveRules()).lines().last() == TunRoutes.V6_REST)
     }
 

@@ -6,11 +6,11 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.VpnService
 import android.service.quicksettings.TileService
 import android.widget.RemoteViews
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.AppIcon
+import dev.yzewe.rynet.data.Settings
 import dev.yzewe.rynet.data.Status
 import dev.yzewe.rynet.data.Subs
 import dev.yzewe.rynet.data.VpnState
@@ -19,6 +19,7 @@ import dev.yzewe.rynet.vpn.RynetService
 
 open class ToggleWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        RynetService.settle(ctx)
         mgr.updateAppWidget(ids, views(ctx))
     }
 
@@ -27,8 +28,9 @@ open class ToggleWidget : AppWidgetProvider() {
     }
 
     private fun toggle(ctx: Context) {
+        RynetService.settle(ctx)
         val s = VpnState.load(ctx)
-        if (s.status == Status.On || s.status == Status.Connecting) {
+        if (s.status.active) {
             RynetService.disconnect(ctx, "widget")
             return
         }
@@ -61,7 +63,7 @@ open class ToggleWidget : AppWidgetProvider() {
             v.setTextColor(R.id.widget_subtitle, ctx.getColor(if (on) R.color.widget_on_fg2 else R.color.widget_off_fg2))
             v.setImageViewResource(R.id.widget_icon, AppIcon.notif(ctx))
             v.setInt(R.id.widget_icon, "setColorFilter", ctx.getColor(if (on) R.color.widget_badge_on_fg else R.color.widget_badge_off_fg))
-            val needsApp = !on && !busy && (Subs.selection(ctx) == null || dev.yzewe.rynet.vpn.RynetService.consent(ctx) != null)
+            val needsApp = !on && !busy && (Subs.selection(ctx) == null || !Settings.load(ctx).proxyMode && !RynetService.allowed(ctx))
             val click = if (needsApp) {
                 PendingIntent.getActivity(ctx, 0, Intent(ctx, HomeActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             } else {

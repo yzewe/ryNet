@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.yzewe.rynet.R
 import dev.yzewe.rynet.data.Settings
@@ -142,10 +141,7 @@ private fun Swatch(colors: Triple<Color, Color, Color>?, selected: Boolean, labe
                 if (colors == null) {
                     drawRect(Brush.sweepGradient(HUES))
                 } else {
-                    val (a, b, cc) = colors
-                    drawRect(a, size = Size(size.width, size.height / 2))
-                    drawRect(b, topLeft = Offset(0f, size.height / 2), size = Size(size.width / 2, size.height / 2))
-                    drawRect(cc, topLeft = Offset(size.width / 2, size.height / 2), size = Size(size.width / 2, size.height / 2))
+                    drawSwatch(colors)
                 }
             },
         contentAlignment = Alignment.Center
@@ -178,13 +174,13 @@ private fun SeedSheet(start: Double, dark: Boolean, onPick: (Double) -> Unit, on
                     onPick(hue.toDouble())
                     close++
                 },
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                Modifier.sheetFooter(),
                 haptic = Haptic.Confirm
             )
         }
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Preview(preview, 112.dp)
+            Box(Modifier.size(112.dp).clip(CircleShape).drawBehind { drawSwatch(preview) })
             Spacer(Modifier.height(24.dp))
             Slider(
                 state = slider,
@@ -198,16 +194,11 @@ private fun SeedSheet(start: Double, dark: Boolean, onPick: (Double) -> Unit, on
     }
 }
 
-@Composable
-private fun Preview(colors: Triple<Color, Color, Color>, size: Dp) {
-    Box(
-        Modifier.size(size).clip(CircleShape).drawBehind {
-            val (a, b, c) = colors
-            drawRect(a, size = Size(this.size.width, this.size.height / 2))
-            drawRect(b, topLeft = Offset(0f, this.size.height / 2), size = Size(this.size.width / 2, this.size.height / 2))
-            drawRect(c, topLeft = Offset(this.size.width / 2, this.size.height / 2), size = Size(this.size.width / 2, this.size.height / 2))
-        }
-    )
+private fun DrawScope.drawSwatch(colors: Triple<Color, Color, Color>) {
+    val (a, b, c) = colors
+    drawRect(a, size = Size(size.width, size.height / 2))
+    drawRect(b, topLeft = Offset(0f, size.height / 2), size = Size(size.width / 2, size.height / 2))
+    drawRect(c, topLeft = Offset(size.width / 2, size.height / 2), size = Size(size.width / 2, size.height / 2))
 }
 
 @Composable

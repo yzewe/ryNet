@@ -1,7 +1,5 @@
 package dev.yzewe.rynet.ui
 
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -37,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,11 +48,12 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import dev.yzewe.rynet.R
+import dev.yzewe.rynet.data.isHttp
 
 object QrScanner {
     fun subUrl(text: String): String? {
         val t = text.trim()
-        if (t.startsWith("http://", true) || t.startsWith("https://", true)) return t
+        if (isHttp(t)) return t
         val decoded = runCatching { Uri.decode(t) }.getOrDefault(t)
         val i = decoded.indexOf("https://", ignoreCase = true).takeIf { it >= 0 } ?: decoded.indexOf("http://", ignoreCase = true)
         if (i < 0) return null
@@ -135,27 +135,43 @@ fun QrCode(text: String, modifier: Modifier = Modifier, stream: Boolean = false)
 
 @Composable
 fun QrSheet(title: String, text: String, onDismiss: () -> Unit) {
-    val clipboard = LocalClipboardManager.current
     val ctx = LocalContext.current
+    ShareSheet(title, text, stringResource(R.string.settings_qr_copy), stringResource(R.string.settings_qr_share), Glyph.Share, { ctx.shareText(text, title) }, onDismiss) {
+        QrCode(text, Modifier.fillMaxWidth(0.9f))
+        val shown = text.substringBefore("://") + "://" + text.substringAfter("://").substringBefore('#').substringBefore('?').substringAfterLast('@').substringBefore('/')
+        Text(
+            shown,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+internal fun ShareSheet(
+    title: String,
+    text: String,
+    copy: String,
+    share: String,
+    shareIcon: ImageVector,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
     AppSheet(title = title, onDismiss = onDismiss) {
         Column(
             Modifier.padding(horizontal = 24.dp).padding(bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            QrCode(text, Modifier.fillMaxWidth(0.9f))
-            val shown = text.substringBefore("://") + "://" + text.substringAfter("://").substringBefore('#').substringBefore('?').substringAfterLast('@').substringBefore('/')
-            Text(
-                shown,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            content()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(
-                    stringResource(R.string.settings_qr_copy),
+                    copy,
                     { clipboard.setText(AnnotatedString(text)) },
                     Modifier.weight(1f),
                     accent = false,
@@ -163,16 +179,7 @@ fun QrSheet(title: String, text: String, onDismiss: () -> Unit) {
                     padding = 12.dp,
                     leading = { Icon(Glyph.Copy, null, modifier = Modifier.size(20.dp)) }
                 )
-                PillButton(
-                    stringResource(R.string.settings_qr_share),
-                    {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                        runCatching { ctx.startActivity(Intent.createChooser(send, title)) }
-                    },
-                    Modifier.weight(1f),
-                    padding = 12.dp,
-                    leading = { Icon(Glyph.Share, null, modifier = Modifier.size(20.dp)) }
-                )
+                PillButton(share, onShare, Modifier.weight(1f), padding = 12.dp, leading = { Icon(shareIcon, null, modifier = Modifier.size(20.dp)) })
             }
         }
     }

@@ -2,6 +2,7 @@
     <string name="home_geo_missing">Списки российских сайтов не загружены: российские сайты пока идут через сервер</string>
     <string name="home_geo_loading">Загрузка…</string>
     <string name="home_geo_download">Скачать</string>
+    <string name="rail_home">Главная</string>
     <string name="home_speed">Скорость</string>
     <string name="home_settings">Настройки</string>
     <string name="home_no_response">Сервер не отвечает</string>
