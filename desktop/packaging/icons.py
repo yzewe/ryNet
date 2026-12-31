@@ -54,12 +54,12 @@ def stroke(draw, line, width):
         draw.ellipse((x - r, y - r, x + r, y + r), fill=255)
         prev = (x, y)
 
-def render(size, off=False):
-    ss = 8
+def render(size, off=False, pad=None, radius=None):
+    ss = 8 if size <= 256 else 4
     n = size * ss
     small = size <= 40
-    pad = 0 if small else round(n * 0.04)
-    radius = round((n - 2 * pad) * (0.3 if small else 0.26))
+    pad = pad * ss if pad is not None else 0 if small else round(n * 0.04)
+    radius = radius * ss if radius is not None else round((n - 2 * pad) * (0.3 if small else 0.26))
     bg = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     ImageDraw.Draw(bg).rounded_rectangle((pad, pad, n - pad - 1, n - pad - 1), radius, fill=(*(OFF_BG if off else BG), 255))
     pts = points()
@@ -96,6 +96,13 @@ def main():
     big = render(256)
     big.save(ico, sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)],
              append_images=[render(s) for s in (16, 20, 24, 32, 40, 48, 64, 128)])
+    if len(sys.argv) > 3:
+        mac().save(sys.argv[3])
+
+def mac():
+    canvas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    canvas.paste(render(824, pad=0, radius=185), (100, 100))
+    return canvas
 
 if __name__ == "__main__":
     main()

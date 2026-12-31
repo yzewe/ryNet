@@ -54,10 +54,11 @@ fn clicks_become_events() {
     for id in [TOGGLE, OPEN, QUIT, SERVER, SERVER + 5, SERVERS] {
         item.ask(&msg(MENU, "Event", vec![V::I32(id), V::str("clicked"), V::var(V::I32(0)), V::U32(0)])).unwrap();
     }
-    item.ask(&msg(ITEM, "Activate", vec![V::I32(1), V::I32(1)])).unwrap();
+    item.ask(&msg(ITEM, "Activate", vec![V::I32(7), V::I32(9)])).unwrap();
+    item.ask(&msg(ITEM, "SecondaryActivate", vec![V::I32(1), V::I32(1)])).unwrap();
     drop(item);
     let got: Vec<Event> = rx.try_iter().collect();
-    assert_eq!(got, [Event::Toggle, Event::Open, Event::Quit, Event::Server("1".into()), Event::Open]);
+    assert_eq!(got, [Event::Toggle, Event::Open, Event::Quit, Event::Server("1".into()), Event::Peek(7, 9), Event::Open]);
     assert!(self::item(&s).ask(&msg(ITEM, "Unknown", vec![])).is_none());
 }
 

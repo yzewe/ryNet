@@ -208,10 +208,32 @@ struct Session {
     mtu: usize,
     kill_switch: bool,
     ipv4_only: bool,
+    local: tokio::task::JoinSet<()>,
     _fetch: Option<crate::fetch::Via>,
 }
 
 impl Session {
+    async fn open_local(&mut self, port: u16) {
+        if self.port == port && !self.local.is_empty() {
+            return;
+        }
+        self.local.shutdown().await;
+        self.port = port;
+        match TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(l) => {
+                self.local.spawn_local(proxy::serve(l, self.handler.clone()));
+            }
+            Err(e) => tracing::warn!(target: "rv::core", "local proxy: port {port}: {e}"),
+        }
+    }
+
+    fn started(&self) -> Value {
+        json!({
+            "ev": "started", "mode": if self.tun { "tun" } else { "proxy" }, "port": self.port,
+            "proxy": !self.tun || !self.local.is_empty(),
+        })
+    }
+
     fn refresh_dns(&self, dns: Vec<SocketAddr>) {
         if let Ok(mut guard) = self.system_dns.lock() {
             *guard = dns;
@@ -229,7 +251,8 @@ impl Session {
 }
 
 async fn end(s: Session, down: bool) {
-    let Session { task, stop, tun, .. } = s;
+    let Session { task, stop, tun, mut local, .. } = s;
+    local.shutdown().await;
     if let Some(stop) = stop {
         let _ = stop.send(());
     }
@@ -283,10 +306,6 @@ fn ended(s: &Session, r: Result<std::io::Result<()>, tokio::task::JoinError>) ->
     }
 }
 
-fn started(tun: bool, port: u16) -> Value {
-    json!({ "ev": "started", "mode": if tun { "tun" } else { "proxy" }, "port": port })
-}
-
 async fn connect(running: &mut Option<Session>, keeper: &mut Keeper, c: Rc<Connect>, checked: Result<(), Fault>) {
     let Connect { text, profile, options, tun, port, kill_switch, mtu, keep_flows, .. } = &*c;
     let (tun, port, kill_switch, mtu, keep_flows) = (*tun, *port, *kill_switch, *mtu, *keep_flows);
@@ -298,7 +317,7 @@ async fn connect(running: &mut Option<Session>, keeper: &mut Keeper, c: Rc<Conne
         }
         return;
     }
-    if let Some(s) = running.as_ref().filter(|s| {
+    if let Some(s) = running.as_mut().filter(|s| {
         s.tun == tun
             && (tun || keep_flows && s.port == port)
             && s.mtu == mtu
@@ -314,8 +333,9 @@ async fn connect(running: &mut Option<Session>, keeper: &mut Keeper, c: Rc<Conne
                 if tun {
                     tun::capture(&capture);
                     tun::direct(&nets, keep_flows);
+                    s.open_local(port).await;
                 }
-                emit(started(tun, port));
+                emit(s.started());
                 keeper.started(c.clone());
             }
             Err(e) => fail("switch", &e, false, true),
@@ -329,8 +349,8 @@ async fn connect(running: &mut Option<Session>, keeper: &mut Keeper, c: Rc<Conne
     }
     match start(text, profile, options, tun, port, kill_switch, mtu).await {
         Ok(s) => {
+            emit(s.started());
             *running = Some(s);
-            emit(started(tun, port));
             keeper.started(c.clone());
         }
         Err(mut f) => {
@@ -400,7 +420,7 @@ pub fn spawn(blocked: bool) -> mpsc::UnboundedSender<Cmd> {
                         Cmd::Network(false) => keeper.network(false),
                         Cmd::Network(true) => {
                             keeper.network(true);
-                            #[cfg(target_os = "linux")]
+                            #[cfg(not(windows))]
                             if tun::lost()
                                 && let Some(s) = running.take()
                             {
@@ -686,7 +706,7 @@ async fn start(
             fd.release();
             rv_tun::run(cfg, h, stop_rx, |_| {}).await
         });
-        return Ok(Session {
+        let mut session = Session {
             task,
             stop: Some(stop_tx),
             tun: true,
@@ -697,8 +717,11 @@ async fn start(
             mtu,
             kill_switch,
             ipv4_only,
+            local: Default::default(),
             _fetch: None,
-        });
+        };
+        session.open_local(port).await;
+        return Ok(session);
     }
     let listener = TcpListener::bind(("127.0.0.1", port)).await.map_err(|e| {
         Fault::lasting(if e.kind() == std::io::ErrorKind::AddrInUse {
@@ -714,7 +737,20 @@ async fn start(
         Ok(())
     });
     let _fetch = Some(crate::fetch::Via::new(port));
-    Ok(Session { task, stop: None, tun: false, handler, port, network: None, system_dns: sys_dns, mtu, kill_switch, ipv4_only, _fetch })
+    Ok(Session {
+        task,
+        stop: None,
+        tun: false,
+        handler,
+        port,
+        network: None,
+        system_dns: sys_dns,
+        mtu,
+        kill_switch,
+        ipv4_only,
+        local: Default::default(),
+        _fetch,
+    })
 }
 
 const DIRECT_NETS_MAX: usize = 64;
@@ -1048,6 +1084,7 @@ mod tests {
                     mtu: 1500,
                     kill_switch: false,
                     ipv4_only: false,
+                    local: Default::default(),
                     _fetch: None,
                 };
                 session.refresh_dns(vec![new_dns]);

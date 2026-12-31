@@ -163,7 +163,12 @@ impl Item<'_> {
                 vec![V::str(if m.path == MENU_AT { MENU_XML } else { ITEM_XML })]
             }
             ("org.freedesktop.DBus.Peer", "Ping") => Vec::new(),
-            (ITEM | "", "Activate" | "SecondaryActivate") => {
+            (ITEM | "", "Activate") => {
+                let at = |i: usize| m.body.get(i).and_then(V::number).unwrap_or(0.0) as i32;
+                (self.shared.event)(Event::Peek(at(0), at(1)));
+                Vec::new()
+            }
+            (ITEM | "", "SecondaryActivate") => {
                 (self.shared.event)(Event::Open);
                 Vec::new()
             }

@@ -1,4 +1,4 @@
-use rv_rules::mihomo::{Targets, parse_rule_set, translate};
+use rv_rules::mihomo::{Targets, parse_rule_set, rule_set_key, rule_sets, translate};
 use rv_rules::{Decision, GeoData, Network, RouteCtx, Router};
 use serde_json::{Value, json};
 use std::net::IpAddr;
@@ -131,6 +131,31 @@ fn rule_set_formats_and_detection() {
     let (d, i) = parse_rule_set("10.2.0.0/16\n192.0.2.1", None);
     assert!(d.is_empty());
     assert_eq!(i.len(), 2)
+}
+#[test]
+fn mixed_lists_keep_networks_and_subdomains() {
+    let text = "# telegram\ntelegram.org\nt.me\n91.108.4.0/22\n2001:67c:4e8::/48\n149.154.167.99";
+    for behavior in [None, Some("domain")] {
+        let (d, i) = parse_rule_set(text, behavior);
+        assert_eq!(d, ["domain:telegram.org", "domain:t.me"], "{behavior:?}");
+        assert_eq!(i.iter().map(|x| x.1).collect::<Vec<_>>(), [22, 48, 32], "{behavior:?}");
+    }
+    let (d, i) = parse_rule_set("+.example.com\nplain.test\n198.51.100.0/24", None);
+    assert_eq!((d, i.len()), (vec!["domain:example.com".to_string(), "full:plain.test".into()], 1));
+    let (d, _) = parse_rule_set("plain.test\nother.test", Some("domain"));
+    assert_eq!(d, ["full:plain.test", "full:other.test"]);
+    let (d, _) = parse_rule_set("plain.test\nother.test", None);
+    assert_eq!(d, ["domain:plain.test", "domain:other.test"]);
+}
+#[test]
+fn rule_set_links_are_listed_once() {
+    let text = "ROUTE,direct\n- RULE-SET,https://a.test/x.txt,DIRECT\nrule-set,https://a.test/x.txt,PROXY,ipcidr\nRULE-SET,https://b.test/y.yaml,PROXY,classical # note\nRULE-SET,local,PROXY\nDOMAIN,c.test,DIRECT";
+    let sets = rule_sets(text);
+    assert_eq!(
+        sets.iter().map(|s| (s.url.as_str(), s.behavior.as_deref())).collect::<Vec<_>>(),
+        [("https://a.test/x.txt", None), ("https://b.test/y.yaml", Some("classical"))]
+    );
+    assert_eq!(sets[0].key, rule_set_key("https://a.test/x.txt"));
 }
 
 fn went(router: &Router, domain: Option<&str>, ip: &str, port: u16, network: Network, process: Option<&str>) -> String {

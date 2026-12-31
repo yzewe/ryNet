@@ -21,6 +21,10 @@ class ModeRulesConfigTest {
         assertEquals(RuleAction.Proxy, rest)
     }
 
+    @Test fun serverInsideABalancerShowsTheRulesOfItsBalancer() {
+        assertEquals(ModeRules.fromConfig(body, "A"), ModeRules.fromConfig(body, "A${Profile.MEMBER_SEP}proxy-2"))
+    }
+
     @Test fun serverWithoutOwnRulesLeavesItToTheHappRouting() {
         assertNull(ModeRules.fromConfig(body, "B"))
     }

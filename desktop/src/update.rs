@@ -191,11 +191,13 @@ fn linux_install(app_image: bool, exe: &str, home: &str, owner: &str) -> Install
 }
 
 #[cfg(windows)]
+pub const INNO: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6D3CF723-5E4D-4F5F-B44D-FB1F5669DC88}_is1";
+
+#[cfg(windows)]
 pub fn detect() -> Install {
     use platform::reg;
-    let key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6D3CF723-5E4D-4F5F-B44D-FB1F5669DC88}_is1";
     let msi = reg::text(r"Software\yzewe\ryNet", "InstallDir").unwrap_or_default();
-    let inno = reg::text(key, "Inno Setup: App Path").filter(|p| !p.is_empty()).or_else(|| reg::machine_text(key, "Inno Setup: App Path"));
+    let inno = reg::text(INNO, "Inno Setup: App Path").filter(|p| !p.is_empty()).or_else(|| reg::machine_text(INNO, "Inno Setup: App Path"));
     windows_install(store::portable_dir().is_some(), &store::exe_dir().to_string_lossy(), &msi, &inno.unwrap_or_default())
 }
 

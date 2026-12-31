@@ -133,18 +133,26 @@ impl Own<'_> {
     }
 }
 
+fn place(wp: WPARAM) -> POINT {
+    let mut p = POINT { x: (wp & 0xffff) as i16 as i32, y: ((wp >> 16) & 0xffff) as i16 as i32 };
+    if (p.x, p.y) == (0, 0) {
+        unsafe { GetCursorPos(&mut p) };
+    }
+    p
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         let own = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Own;
         let Some(own) = own.as_ref() else { return DefWindowProcW(hwnd, msg, wp, lp) };
         match msg {
             WM_TRAY => match (lp as u32) & 0xffff {
-                WM_LBUTTONUP | NIN_SELECT | NIN_KEYSELECT => (own.shared.event)(Event::Open),
+                NIN_SELECT | NIN_KEYSELECT => {
+                    let p = place(wp);
+                    (own.shared.event)(Event::Peek(p.x, p.y));
+                }
                 WM_CONTEXTMENU | WM_RBUTTONUP => {
-                    let mut p = POINT { x: (wp & 0xffff) as i16 as i32, y: ((wp >> 16) & 0xffff) as i16 as i32 };
-                    if (p.x, p.y) == (0, 0) {
-                        GetCursorPos(&mut p);
-                    }
+                    let p = place(wp);
                     own.menu(hwnd, p.x, p.y);
                 }
                 _ => {}

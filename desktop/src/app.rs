@@ -85,6 +85,7 @@ pub struct Speed {
 
 pub struct App {
     pub ui: Ui,
+    pub mini: crate::mini::State,
     pub core: Core,
     pub dirty: u32,
     pub subs: Vec<Sub>,
@@ -119,6 +120,7 @@ pub struct App {
     pub routes_now: Routed,
     pub best_lists: HashMap<String, Vec<Server>>,
     pub proxy_port: Option<i64>,
+    pub local_busy: bool,
     pub exit_ip: String,
     pub exit_flag: String,
     pub upload: i64,
@@ -206,6 +208,7 @@ pub struct App {
     pub expiry: Alarm,
     pub notice_timer: Alarm,
     pub reroute_wait: Alarm,
+    pub lists_wait: Alarm,
     jobs: Option<Sender<Job>>,
     worker: Option<JoinHandle<()>>,
 }
@@ -224,6 +227,7 @@ impl App {
         let startup_ping = settings.ping_on_start;
         let app = App {
             ui,
+            mini: Default::default(),
             core,
             dirty: ALL,
             subs,
@@ -257,6 +261,7 @@ impl App {
             routes_now: Routed::default(),
             best_lists: HashMap::new(),
             proxy_port: None,
+            local_busy: false,
             exit_ip: String::new(),
             exit_flag: String::new(),
             upload: 0,
@@ -341,6 +346,7 @@ impl App {
             expiry: Alarm::default(),
             notice_timer: Alarm::default(),
             reroute_wait: Alarm::default(),
+            lists_wait: Alarm::default(),
             jobs: Some(jobs),
             worker: Some(worker),
         };
@@ -362,6 +368,15 @@ impl App {
         self.expiry_alerts();
         self.expiry.every(EXPIRY, App::expiry_alerts);
         self.reconnect_after_ready = autostart;
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn start_alone(&mut self) {
+        if self.core_version.is_empty() {
+            self.reconnect_after_ready = true;
+        } else {
+            self.connect();
+        }
     }
 
     pub fn shutdown(mut self) {
@@ -681,6 +696,7 @@ impl App {
             }
             "retrying" => self.on_retrying(e),
             "started" => self.on_started(e),
+            "lists" => self.lists_arrived(),
             "stopped" => self.on_stopped(),
             "error" => self.on_error(e),
             "stats" => {
@@ -726,7 +742,7 @@ impl App {
         }
         self.core_version = str_of(e, "version");
         self.core.send_quiet(json!({"cmd": "stats", "on": self.stats_on}));
-        if !self.settings.geo_sources.is_empty() {
+        if self.settings.has_lists() {
             self.update_geo();
         }
         self.core.request(json!({"cmd": "caps"}), |app, r| {
@@ -835,6 +851,7 @@ impl App {
         self.auto_schedule();
         let port = (str_of(e, "mode") == "proxy").then(|| long_of(e, "port"));
         self.proxy_port = port;
+        self.set_local_busy(e.get("proxy") == Some(&json!(false)));
         self.lookup_exit(port, 0);
         match port.filter(|_| self.settings.system_proxy && sysproxy::available()) {
             Some(port) => self.proxy_on(port),
@@ -861,7 +878,14 @@ impl App {
         }
     }
 
+    fn set_local_busy(&mut self, busy: bool) {
+        if std::mem::replace(&mut self.local_busy, busy) != busy {
+            self.mark(SETTINGS);
+        }
+    }
+
     pub fn clear_connection(&mut self) {
+        self.set_local_busy(false);
         self.flaps.back();
         self.failing_again.stop();
         self.connected = None;
@@ -1019,8 +1043,11 @@ impl App {
                 self.mark(SETTINGS);
             }
             Open => self.show_window(),
+            Peek(x, y) => crate::mini::peek(self, x, y),
             Toggle => self.toggle(),
             Quit => crate::quit(),
+            Link(url) => self.open_link(&url),
+            File(path) => self.show_link(crate::subs::Link::Plugin(path)),
             Server(id) => {
                 if by_remarks(&self.servers, &id).is_some() {
                     self.select_server(&id);

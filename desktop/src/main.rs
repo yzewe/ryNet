@@ -18,12 +18,18 @@ mod hct;
 mod home;
 mod icons;
 mod instance;
+#[cfg(target_os = "linux")]
+mod layer;
 mod list;
 mod local;
 mod logs;
 mod looks;
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod mini;
 mod misc;
 mod model;
+#[cfg(target_os = "macos")]
+mod native;
 mod net;
 mod pages;
 mod pause;
@@ -36,6 +42,8 @@ mod rt;
 mod rules;
 mod rulesops;
 mod services;
+#[cfg(any(windows, debug_assertions))]
+mod setup;
 mod store;
 mod subs;
 mod sysproxy;
@@ -68,6 +76,16 @@ fn plugin_file(arg: &str) -> Option<String> {
     fine.then(|| std::path::absolute(&path).map(|p| p.to_string_lossy().into_owned()).unwrap_or(path))
 }
 
+#[cfg(target_os = "macos")]
+fn open(_: &mut app::App) {
+    native::launched(|app, login| if login { app.start_alone() } else { app.show_window() });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open(app: &mut app::App) {
+    app.show_window();
+}
+
 fn main() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
@@ -81,6 +99,15 @@ fn main() {
         plugins: args.iter().filter_map(|a| plugin_file(a)).collect(),
     };
     util::set_ru(platform::russian());
+    #[cfg(any(windows, debug_assertions))]
+    if has("--setup") {
+        let code = if view::backend().is_ok() { setup::run(&args[1..]) } else { 2 };
+        std::process::exit(code);
+    }
+    #[cfg(target_os = "macos")]
+    if !restore && native::setup() {
+        return;
+    }
     let Some(_lock) = instance::claim(&asked, restore) else { return };
     if restore {
         sysproxy::recover();
@@ -106,7 +133,7 @@ fn main() {
                 }
             });
         } else {
-            app.show_window();
+            open(app);
         }
         for link in asked.links {
             app.open_link(&link);

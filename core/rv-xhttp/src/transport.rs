@@ -93,8 +93,11 @@ impl SendBody {
                 Ok(Some(Err(e))) => return Err(h2err(e)),
                 Ok(None) => return Err(io::Error::other("xhttp upload: stream closed before the body was sent")),
             };
-            let chunk = body.split_to(n.min(body.len()));
-            s.send_data(chunk, body.is_empty()).map_err(h2err)?;
+            let mut ready = body.split_to(n.min(body.len()));
+            while !ready.is_empty() {
+                let frame = ready.split_to(ready.len().min(rv_tls::http2::MAX_DATA));
+                s.send_data(frame, body.is_empty() && ready.is_empty()).map_err(h2err)?;
+            }
         }
         Ok(())
     }
@@ -492,16 +495,7 @@ impl Transport {
             let io = (self.connect)().await?;
             let io = crate::activity::FrameFlush::new(io, crate::activity::Records::GoHttp2);
             let (io, activity) = crate::activity::ActivityIo::new(io);
-            let (send, connection) = h2::client::Builder::new()
-                .initial_window_size(4 << 20)
-                .initial_connection_window_size((1 << 30) + 65535)
-                .max_frame_size(16384)
-                .enable_push(false)
-                .max_header_list_size(10 << 20)
-                .window_refresh(h2::WindowRefresh::GoMin)
-                .handshake::<_, Bytes>(io)
-                .await
-                .map_err(h2err)?;
+            let (send, connection) = rv_tls::http2::client(&self.cfg.h2).handshake::<_, Bytes>(io).await.map_err(h2err)?;
             h2_driver = Some((connection, activity));
             Client::H2(send)
         };
@@ -606,18 +600,9 @@ impl Transport {
             Client::H2(send) => send,
         };
         let mut send = send.clone().ready().await.map_err(h2err)?;
-        let mut b = http::Request::builder().method(req.method.as_str()).uri(format!("https://{}{}", self.host, req.path));
-        for i in shuffled(req.headers.len()) {
-            let (k, v) = &req.headers[i];
-            b = b.header(k.as_str(), v.as_str());
-        }
-        if let Some(body) = req.body.as_ref().filter(|b| !b.is_empty()) {
-            b = b.header("content-length", body.len());
-        }
-        if auto_gzip(req) {
-            b = b.header("accept-encoding", "gzip");
-        }
-        let http_req = b.body(()).map_err(|e| {
+        let uri = format!("https://{}{}", self.host, req.path);
+        let length = (!streaming_body).then(|| req.body.as_ref().map_or(0, Bytes::len));
+        let http_req = rv_tls::http2::request(&req.method, &uri, &req.headers, length, auto_gzip(req)).map_err(|e| {
             tracing::debug!("xhttp request: {e}");
             io::Error::new(io::ErrorKind::InvalidInput, e)
         })?;

@@ -273,7 +273,13 @@ pub fn autostart(on: bool) -> Result<(), String> {
                  <key>RunAtLoad</key><true/>\n\
                  </dict></plist>\n"
             );
-            (store::home().join("Library/LaunchAgents/dev.yzewe.rynet.plist"), text)
+            let file = store::home().join("Library/LaunchAgents/dev.yzewe.rynet.plist");
+            #[cfg(target_os = "macos")]
+            if let Some(done) = crate::native::login(on) {
+                let _ = std::fs::remove_file(file);
+                return done;
+            }
+            (file, text)
         } else {
             let text = format!(
                 "[Desktop Entry]\nType=Application\nName=ryNet\nExec=\"{cmd}\" --autostart\nIcon=rynet\nX-GNOME-Autostart-enabled=true\n"
@@ -344,6 +350,49 @@ fn image(pid: u32) -> Option<String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn learn(name: &str, path: String) -> (String, String) {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    let shown = objc2::rc::autoreleasepool(|_| unsafe {
+        let file = std::ffi::CString::new(path.as_str()).unwrap_or_default();
+        let all: *mut AnyObject = msg_send![class!(NSFileManager), defaultManager];
+        let file: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: file.as_ptr()];
+        let shown: *mut AnyObject = msg_send![all, displayNameAtPath: file];
+        let shown: *mut AnyObject = msg_send![shown, precomposedStringWithCanonicalMapping];
+        let shown: *const std::ffi::c_char = msg_send![shown, UTF8String];
+        if shown.is_null() { name.into() } else { std::ffi::CStr::from_ptr(shown).to_string_lossy().trim_end_matches(".app").to_string() }
+    });
+    let found = (shown.clone(), path);
+    let mut known = BUNDLES.lock().unwrap_or_else(|e| e.into_inner());
+    known.insert(shown, found.clone());
+    known.insert(name.into(), found.clone());
+    found
+}
+
+#[cfg(target_os = "macos")]
+static BUNDLES: std::sync::Mutex<std::collections::BTreeMap<String, (String, String)>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+#[cfg(target_os = "macos")]
+pub fn bundle(name: &str) -> Option<(String, String)> {
+    let known = BUNDLES.lock().unwrap_or_else(|e| e.into_inner()).get(name).cloned();
+    known.or_else(|| {
+        let own = format!("{}/Applications", std::env::var("HOME").unwrap_or_default());
+        let dirs = [
+            "/Applications",
+            "/Applications/Utilities",
+            "/System/Applications",
+            "/System/Applications/Utilities",
+            "/System/Cryptexes/App/System/Applications",
+            "/System/Library/CoreServices",
+            &own,
+        ];
+        let path = dirs.iter().map(|d| format!("{d}/{name}.app")).find(|p| !name.contains('/') && Path::new(p).exists())?;
+        Some(learn(name, path))
+    })
+}
+
 pub fn processes() -> Vec<Program> {
     let mut all: Vec<Program> = Vec::new();
     #[cfg(windows)]
@@ -366,10 +415,28 @@ pub fn processes() -> Vec<Program> {
         }
     }
     #[cfg(target_os = "macos")]
-    all.extend(out("ps", &["-axo", "comm="]).unwrap_or_default().lines().map(|l| {
-        let name = base(l.trim()).to_string();
-        Program { title: name.clone(), name, app: l.contains(".app/Contents/MacOS/") && !l.starts_with("/System/Library/") }
-    }));
+    {
+        let system = |l: &str| l.starts_with("/System/Library/") || l.starts_with("/Library/Apple/");
+        all.extend(out("ps", &["-axo", "comm="]).unwrap_or_default().lines().map(|l| {
+            let parts = || l.trim().split('/');
+            let name = parts().find_map(|p| p.strip_suffix(".app")).or_else(|| parts().next_back()).unwrap_or_default().to_string();
+            let app = l.contains(".app/Contents/MacOS/") && !system(l);
+            if app && let Some(at) = l.find(".app/") {
+                learn(&name, l[..at + 4].trim().into());
+            }
+            Program { title: name.clone(), name, app }
+        }));
+        let own = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Applications"));
+        let dirs = [Some(PathBuf::from("/Applications")), own].into_iter().flatten().filter_map(|d| std::fs::read_dir(d).ok());
+        all.extend(dirs.flatten().flatten().filter_map(|e| {
+            let name = e.file_name().to_str()?.strip_suffix(".app")?.to_string();
+            Some(Program { title: name.clone(), name, app: true })
+        }));
+        all.retain(|p| p.name != "ryNet");
+        for p in all.iter_mut().filter(|p| p.app) {
+            p.title = bundle(&p.name).map_or(p.name.clone(), |b| b.0);
+        }
+    }
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::fs::read_dir("/proc") {
         let known = shortcuts();
@@ -420,7 +487,7 @@ pub fn notify(title: &str, text: &str) {
         #[cfg(windows)]
         balloon(&title, &text);
         #[cfg(target_os = "macos")]
-        {
+        if !crate::native::notify(&title, &text) {
             let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
             detached("osascript", &["-e", &format!("display notification {} with title {}", q(&text), q(&title))]);
         }
@@ -518,10 +585,30 @@ pub fn firewall_ready() -> bool {
 
 #[cfg(target_os = "macos")]
 pub fn grant_tun() -> Result<(), String> {
-    Err(t(
-        "Режим «Весь трафик» на macOS пока не поддерживается: работает режим прокси",
-        "“All traffic” mode isn't supported on macOS yet: proxy mode works",
-    ))
+    let missing = || t("Не найден файл rynet-helper: переустановите ryNet", "The rynet-helper file wasn't found: reinstall ryNet");
+    let helper = corelink::resource("rynet-helper", false).ok_or_else(missing)?;
+    let app = helper.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).ok_or_else(missing)?.to_path_buf();
+    if app.starts_with("/Volumes") || app.components().any(|c| c.as_os_str() == "AppTranslocation") {
+        return Err(t(
+            "Перетащите ryNet в папку «Программы» и откройте оттуда",
+            "Drag ryNet to the Applications folder and open it from there",
+        ));
+    }
+    let quoted = |p: &Path| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''"));
+    let script = format!("{} install {} {}", quoted(&helper), quoted(&app), unsafe { libc::getuid() });
+    let prompt =
+        t("ryNet просит разрешение направлять через VPN все приложения.", "ryNet wants permission to send every app through the VPN.");
+    let run = "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges";
+    let said = crate::native::admin(&script, &prompt).or_else(|| {
+        run_for("osascript", &["-e", "on run argv", "-e", run, "-e", "end run", &script, &prompt], 300_000)
+            .map(|(code, text)| if code == 0 { Ok(()) } else { Err(text) })
+    });
+    match said {
+        Some(Ok(())) if rv_mac::installed() => Ok(()),
+        Some(Err(text)) if text.contains("-128") => Err(t("Разрешение отменено", "Permission canceled")),
+        Some(Err(text)) if !text.is_empty() => Err(text),
+        _ => Err(t("Разрешение не выдано", "Permission not granted")),
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -700,12 +787,12 @@ pub fn revoke_tun() -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 pub fn revocable() -> bool {
-    false
+    rv_mac::installed()
 }
 
 #[cfg(target_os = "macos")]
 pub fn revoke_tun() -> Result<(), String> {
-    Ok(())
+    rv_mac::remove().map_err(|e| t("Не удалось забрать разрешение: %1", "Couldn't remove the permission: %1").replace("%1", &e.to_string()))
 }
 
 #[cfg(windows)]
@@ -765,6 +852,22 @@ pub fn titlebar(hwnd: isize, dark: bool, rgb: u32) {
     set(20, dark as u32);
     set(35, (rgb >> 16) & 0xff | rgb & 0xff00 | (rgb & 0xff) << 16);
     set(36, if dark { 0xff_ffff } else { 0 });
+}
+
+#[cfg(target_os = "macos")]
+pub fn titlebar(view: *mut std::ffi::c_void, rgb: u32) {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    let part = |at: u32| f64::from((rgb >> at) & 0xff) / 255.0;
+    unsafe {
+        let window: *mut AnyObject = msg_send![view.cast::<AnyObject>(), window];
+        if window.is_null() {
+            return;
+        }
+        let color: *mut AnyObject = msg_send![class!(NSColor), colorWithSRGBRed: part(16), green: part(8), blue: part(0), alpha: 1.0f64];
+        let _: () = msg_send![window, setBackgroundColor: color];
+        let _: () = msg_send![window, setTitlebarAppearsTransparent: true];
+    }
 }
 
 #[cfg(windows)]

@@ -1,6 +1,6 @@
 [package]
 name = "rynet-desktop"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "ryNet desktop app"
@@ -30,6 +30,17 @@ libc = "0.2.189"
 [target.'cfg(target_os = "linux")'.dependencies]
 rv-dbus = { path = "../core/rv-dbus" }
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
+i-slint-core = { version = "=1.19.1", default-features = false }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+x11rb = { version = "0.13.2", default-features = false, features = ["randr"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rv-mac = { path = "../core/rv-mac" }
+block2 = "0.6.2"
+objc2 = "0.6.5"
 
 [target.'cfg(windows)'.dependencies.rv-service]
 path = "../core/rv-service"
@@ -60,6 +71,7 @@ features = [
     "Win32_System_Time",
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ]
 

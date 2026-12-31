@@ -54,17 +54,15 @@ pub(super) fn connector(
             (address.clone(), name.clone(), protect.clone(), q.clone(), masks.clone(), cfg.clone());
         Box::pin(async move {
             let dial = async {
-                let ips = rv_net::resolve_protected(&address, protect.as_ref()).await?;
-                let ip = crate::outbound::dial::udp_ip(&ips, family)
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "xhttp h3: no address"))?;
-                let port = if q.udp_hop_ports.is_empty() {
-                    port
-                } else {
-                    use ring::rand::SecureRandom;
-                    let mut r = [0; 4];
-                    let _ = ring::rand::SystemRandom::new().fill(&mut r);
-                    q.udp_hop_ports[u32::from_le_bytes(r) as usize % q.udp_hop_ports.len()]
+                let ip = match crate::quic::mask_ip(&masks) {
+                    Some(ip) => ip,
+                    None => {
+                        let ips = rv_net::resolve_protected(&address, protect.as_ref()).await?;
+                        crate::outbound::dial::udp_ip(&ips, family)
+                            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "xhttp h3: no address"))?
+                    }
                 };
+                let port = crate::quic::first_port(port, &q, &masks);
                 let endpoint = crate::quic::socket_endpoint(SocketAddr::new(ip, port), &q, &masks, protect.as_ref(), 0, chrome)?;
                 let t0 = std::time::Instant::now();
                 rv_stats::add(rv_stats::Slot::Handshakes, 1);

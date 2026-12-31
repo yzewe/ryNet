@@ -59,7 +59,7 @@ pub fn canonical(k: &str) -> String {
         .collect()
 }
 
-fn rand_bytes<const N: usize>() -> [u8; N] {
+pub(super) fn rand_bytes<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     let _ = SystemRandom::new().fill(&mut b);
     b

@@ -157,7 +157,7 @@ fn own(app: &App, ui: &Ui, q: &str) -> Vec<St> {
         model::sort_servers(&mut g.items, &s.sort, still, |x| s.last_in_list(&shown, x));
     }
     let current = by_remarks(&list, &selected).filter(|x| !x.placeholder);
-    let lift = !ui.split && !app.entry_pick;
+    let lift = !ui.split && !app.entry_pick && !crate::theme::native();
     let pins: &[String] = if app.entry_pick || !q.is_empty() { &[] } else { s.pinned(Some(&shown)) };
     let top: Vec<&Server> = pins
         .iter()

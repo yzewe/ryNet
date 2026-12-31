@@ -289,6 +289,14 @@ const CHROME155_TRUST_ANCHORS: [&[u8]; 28] = [
     &[0xd6, 0x79, 0x09, 0x0f],
 ];
 
+pub fn chrome_trust_anchors() -> Vec<u8> {
+    let mut out = Vec::new();
+    for id in CHROME155_TRUST_ANCHORS {
+        put_vec8(&mut out, id);
+    }
+    out
+}
+
 const FIREFOX_SUITES: [u16; 17] = [
     0x1301, 0x1303, 0x1302, 0xc02b, 0xc02f, 0xcca9, 0xcca8, 0xc02c, 0xc030, 0xc00a, 0xc009, 0xc013, 0xc014, 0x009c, 0x009d, 0x002f, 0x0035,
 ];
@@ -437,10 +445,7 @@ fn template(fp: Fingerprint, server_name: &str) -> Template {
                     b.clear();
                 }
             }
-            let mut anchors = Vec::new();
-            for id in CHROME155_TRUST_ANCHORS {
-                put_vec8(&mut anchors, id);
-            }
+            let anchors = chrome_trust_anchors();
             let mut body = Vec::with_capacity(2 + anchors.len());
             put_u16(&mut body, anchors.len() as u16);
             body.extend(anchors);
@@ -871,6 +876,9 @@ fn build_template(t: Template, fp: Fingerprint, alpn_override: &[Vec<u8>], force
             Some(i) => tmpl[i] = Ext::Raw(EXT_ALPN, proto_list(&alpn)),
             None if !alpn.is_empty() => tmpl.push(Ext::Raw(EXT_ALPN, proto_list(&alpn))),
             None => {}
+        }
+        if alpn == [b"http/1.1"] {
+            tmpl.retain(|e| !matches!(e, Ext::Raw(EXT_APPLICATION_SETTINGS_NEW, _)));
         }
     }
     for s in suites.iter_mut().filter(|s| is_grease(**s)) {

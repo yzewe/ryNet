@@ -23,7 +23,7 @@ slint::include_modules!();
 
 static FLAGS: &[(&str, &[u8])] = &include!(concat!(env!("OUT_DIR"), "/flags.rs"));
 static SERVICES: &[(&str, &str)] = &include!(concat!(env!("OUT_DIR"), "/services.rs"));
-const KEEP_MS: u64 = 30_000;
+pub const KEEP_MS: u64 = 30_000;
 const LOG_MS: u64 = 700;
 const FLOW_MS: u64 = 1500;
 const USAGE_MS: u64 = 2000;
@@ -45,11 +45,11 @@ impl<S, M: Clone + 'static> Default for Feed<S, M> {
 }
 
 impl<S: PartialEq, M: Clone + 'static> Feed<S, M> {
-    fn rc(&self) -> ModelRc<M> {
+    pub fn rc(&self) -> ModelRc<M> {
         self.model.clone().into()
     }
 
-    fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.seen.clear();
         self.leaving = 0..0;
         self.model.set_vec(Vec::new());
@@ -62,11 +62,11 @@ impl<S: PartialEq, M: Clone + 'static> Feed<S, M> {
         }
     }
 
-    fn set(&mut self, next: Vec<S>, same: impl Fn(&S, &S) -> bool, make: impl FnMut(&S, Option<(&S, M)>) -> M) {
+    pub fn set(&mut self, next: Vec<S>, same: impl Fn(&S, &S) -> bool, make: impl FnMut(&S, Option<(&S, M)>) -> M) {
         self.fold(next, same, make, None);
     }
 
-    fn turn(&mut self, next: Vec<S>, same: impl Fn(&S, &S) -> bool, mut make: impl FnMut(&S) -> M) {
+    pub fn turn(&mut self, next: Vec<S>, same: impl Fn(&S, &S) -> bool, mut make: impl FnMut(&S) -> M) {
         if self.seen.len() != next.len() || !next.iter().all(|x| self.seen.iter().any(|y| same(x, y))) {
             return self.set(next, same, |x, _| make(x));
         }
@@ -171,8 +171,8 @@ impl Feed<R, Row> {
 }
 
 #[derive(Default)]
-struct Pics {
-    scale: f32,
+pub struct Pics {
+    pub scale: f32,
     flags: HashMap<(String, u32), Image>,
 }
 
@@ -198,8 +198,13 @@ fn picture(img: &image::RgbaImage) -> Image {
     Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(img.as_raw(), img.width(), img.height()))
 }
 
+pub fn flag_file(emoji: &str) -> Option<&'static [u8]> {
+    let code = fmt::country_of(emoji);
+    FLAGS.binary_search_by(|(n, _)| (*n).cmp(code.as_str())).ok().map(|i| FLAGS[i].1)
+}
+
 impl Pics {
-    fn flag(&mut self, emoji: &str) -> Image {
+    pub fn flag(&mut self, emoji: &str) -> Image {
         self.sized(emoji, 24)
     }
 
@@ -211,9 +216,7 @@ impl Pics {
         if let Some(i) = self.flags.get(&key) {
             return i.clone();
         }
-        let code = fmt::country_of(emoji);
-        let at = FLAGS.binary_search_by(|(n, _)| (*n).cmp(code.as_str()));
-        let made = at.ok().and_then(|i| image::load_from_memory(FLAGS[i].1).ok()).map(|i| {
+        let made = flag_file(emoji).and_then(|f| image::load_from_memory(f).ok()).map(|i| {
             let k = self.scale.max(1.0) * wide as f32 / 24.0;
             let mut small = image::imageops::resize(
                 &i.to_rgba8(),
@@ -242,11 +245,11 @@ fn qr(text: &str) -> Image {
     picture(&img)
 }
 
-fn color(rgb: u32) -> Color {
+pub fn color(rgb: u32) -> Color {
     Color::from_argb_encoded(0xff00_0000 | rgb)
 }
 
-fn opt_of(o: &O) -> Opt {
+pub fn opt_of(o: &O) -> Opt {
     Opt {
         id: o.id.as_str().into(),
         text: o.text.as_str().into(),
@@ -312,7 +315,7 @@ fn row_of(pics: &mut Pics, r: &R, was: Option<(&R, Row)>) -> Row {
     }
 }
 
-fn cell_of(pics: &mut Pics, c: &C) -> Cell {
+pub fn cell_of(pics: &mut Pics, c: &C) -> Cell {
     Cell {
         id: c.id.as_str().into(),
         name: c.name.as_str().into(),
@@ -328,7 +331,7 @@ fn cell_of(pics: &mut Pics, c: &C) -> Cell {
     }
 }
 
-fn strip_of(pics: &mut Pics, s: &St, was: Option<(&St, Strip)>) -> Strip {
+pub fn strip_of(pics: &mut Pics, s: &St, was: Option<(&St, Strip)>) -> Strip {
     let old = was.filter(|(o, _)| o.cells.len() == s.cells.len() && !s.cells.is_empty());
     let cells = match old {
         Some((o, m)) => {
@@ -391,6 +394,8 @@ pub struct Ui {
     pub split: bool,
     pub compact: bool,
     pub cols: usize,
+    pub brief: bool,
+    wide: bool,
     pub query: String,
     pub all: bool,
     pub arranging: bool,
@@ -415,6 +420,44 @@ pub struct Ui {
     sweep: Alarm,
     cut: Alarm,
     clip: RefCell<Option<arboard::Clipboard>>,
+    #[cfg(target_os = "macos")]
+    pub native: crate::native::State,
+}
+
+#[cfg(target_os = "macos")]
+pub fn service(key: &'static str) -> &'static str {
+    SERVICES.iter().find(|s| s.0 == key).map_or(key, |s| s.1)
+}
+
+pub fn dye(c: &Colors, g: &Theme, p: &Palette) {
+    g.set_dark(c.dark);
+    g.set_bg(color(c.bg));
+    g.set_side(color(c.side));
+    g.set_card(color(c.card));
+    g.set_hover(color(c.hover));
+    g.set_sel(color(c.sel));
+    g.set_line(color(c.line));
+    g.set_text(color(c.text));
+    g.set_text2(color(c.text2));
+    g.set_text3(color(c.text3));
+    g.set_accent(color(c.accent));
+    g.set_on_accent(color(c.on_accent));
+    g.set_soft(color(c.soft));
+    g.set_on_soft(color(c.on_soft));
+    g.set_ok(color(c.ok));
+    g.set_warn(color(c.warn));
+    g.set_bad(color(c.bad));
+    g.set_bad_soft(color(c.bad_soft));
+    g.set_menu(color(c.menu));
+    g.set_lift(color(c.lift));
+    let [off, on] = theme::orbs(c);
+    g.set_orb_fill(color(off.fill));
+    g.set_orb_line(color(off.line).with_alpha(if c.dark { 0.48 } else { 0.45 }));
+    g.set_orb_icon(color(off.icon));
+    g.set_orb_fill_on(color(on.fill));
+    g.set_orb_line_on(color(on.line));
+    g.set_orb_icon_on(color(on.icon));
+    p.set_color_scheme(if c.dark { slint::language::ColorScheme::Dark } else { slint::language::ColorScheme::Light });
 }
 
 impl Ui {
@@ -435,8 +478,23 @@ impl Ui {
     pub fn clipboard(&self) -> String {
         match &self.win {
             Some(w) => w.invoke_take_clip().trim().to_string(),
+            None if cfg!(target_os = "macos") => {
+                let mut c = self.clip.borrow_mut();
+                if c.is_none() {
+                    *c = arboard::Clipboard::new().ok();
+                }
+                c.as_mut().and_then(|c| c.get_text().ok()).unwrap_or_default().trim().to_string()
+            }
             None => String::new(),
         }
+    }
+
+    fn drawn(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.native.open {
+            return true;
+        }
+        self.win.is_some()
     }
 
     pub fn rest(&self) {
@@ -488,40 +546,9 @@ impl Ui {
             g.set_cut(true);
             self.cut.once(CUT_MS, |app| app.ui.uncut());
         }
-        g.set_dark(c.dark);
-        g.set_bg(color(c.bg));
-        g.set_side(color(c.side));
-        g.set_card(color(c.card));
-        g.set_hover(color(c.hover));
-        g.set_sel(color(c.sel));
-        g.set_line(color(c.line));
-        g.set_text(color(c.text));
-        g.set_text2(color(c.text2));
-        g.set_text3(color(c.text3));
-        g.set_accent(color(c.accent));
-        g.set_on_accent(color(c.on_accent));
-        g.set_soft(color(c.soft));
-        g.set_on_soft(color(c.on_soft));
-        g.set_ok(color(c.ok));
-        g.set_warn(color(c.warn));
-        g.set_bad(color(c.bad));
-        g.set_bad_soft(color(c.bad_soft));
-        g.set_menu(color(c.menu));
-        g.set_lift(color(c.lift));
-        let [off, on] = theme::orbs(&c);
-        g.set_orb_fill(color(off.fill));
-        g.set_orb_line(color(off.line).with_alpha(if c.dark { 0.48 } else { 0.45 }));
-        g.set_orb_icon(color(off.icon));
-        g.set_orb_fill_on(color(on.fill));
-        g.set_orb_line_on(color(on.line));
-        g.set_orb_icon_on(color(on.icon));
+        dye(&c, &g, &w.global::<Palette>());
         g.set_section(if theme::fluent() { 4.0 } else { look.1 as f32 });
         g.set_divider(look.2 != "none");
-        w.global::<Palette>().set_color_scheme(if c.dark {
-            slint::language::ColorScheme::Dark
-        } else {
-            slint::language::ColorScheme::Light
-        });
         self.look = Some(look);
         self.tint(w);
     }
@@ -541,7 +568,16 @@ impl Ui {
     fn tint(&self, w: &Main) {
         let Some((c, ..)) = &self.look else { return };
         let theme = if c.dark { winit::window::Theme::Dark } else { winit::window::Theme::Light };
-        w.window().with_winit_window(|x| x.set_theme(Some(theme)));
+        w.window().with_winit_window(|x| {
+            x.set_theme(Some(theme));
+            #[cfg(target_os = "macos")]
+            {
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(RawWindowHandle::AppKit(h)) = x.window_handle().map(|h| h.as_raw()) {
+                    platform::titlebar(h.ns_view.as_ptr(), c.bg);
+                }
+            }
+        });
     }
 
     fn fill(&mut self, app: &App, w: &Main, bits: u32) {
@@ -600,7 +636,32 @@ impl Ui {
         !home::intro(app) && !app.entry_pick && (app.nav == "home" || (self.split && app.nav == "servers"))
     }
 
-    fn clock(&mut self, app: &App, s: &S) {
+    pub fn lend(&self, s: &S) {
+        s.set_strips(self.models.strips.rc());
+        s.set_subs(self.models.subs.rc());
+    }
+
+    pub fn line(&self) -> f32 {
+        match (theme::fluent(), self.wide) {
+            (true, false) => 48.0,
+            (true, true) => 56.0,
+            (false, false) => 58.0,
+            (false, true) => 66.0,
+        }
+    }
+
+    pub fn tall(&self, upto: impl Fn(&St) -> bool) -> f32 {
+        let cells = self.line();
+        let one = |s: &St| match s.kind {
+            "head" => if s.note.is_empty() { 38.0 } else { 56.0 },
+            "note" => 34.0,
+            "tail" => 0.0,
+            _ => cells,
+        };
+        self.models.strips.seen.iter().take_while(|s| !upto(s)).map(one).sum()
+    }
+
+    pub fn clock(&mut self, app: &App, s: &S) {
         if app.phase == Phase::On && app.since > 0 {
             s.set_clock(fmt::uptime(app.since).into());
         }
@@ -614,7 +675,7 @@ impl Ui {
         cell_of(&mut self.pics, c)
     }
 
-    fn servers(&mut self, app: &App, s: &S) {
+    pub fn servers(&mut self, app: &App, s: &S) {
         let current = app.listed();
         if !app.pinging {
             self.frozen = None;
@@ -628,6 +689,9 @@ impl Ui {
             s.set_stamp(self.stamp);
         }
         let mut strips = list::strips(app, self);
+        if self.brief && strips.iter().filter(|x| x.kind == "head").count() == 1 {
+            strips.retain(|x| x.kind != "head" || !x.note.is_empty());
+        }
         let reading = if app.peeked() { !app.every.contains_key(&app.peek) } else { app.reading && !app.entry_pick };
         s.set_empty(strips.is_empty() && !reading);
         if !strips.is_empty() && (!self.all || app.entry_pick) {
@@ -642,7 +706,8 @@ impl Ui {
         s.set_shown(if all { "" } else { current.as_str() }.into());
         s.set_tab(if all { -1 } else { app.subs.iter().position(|x| x.id == current).map_or(0, |i| i as i32) });
         s.set_sort(["default", "ping", "name"].iter().position(|k| *k == app.settings.sort).unwrap_or(0) as i32);
-        s.set_wide_cells(app.settings.grid == "1x1");
+        self.wide = app.settings.grid == "1x1";
+        s.set_wide_cells(self.wide);
         s.set_list_title(if app.entry_pick { t("Вход цепочки", "Chain entry") } else { t("Серверы", "Servers") }.into());
         let left = app.waiting.len();
         self.ping_total = if app.pinging { self.ping_total.max(left) } else { 0 };
@@ -844,9 +909,19 @@ pub fn sync(app: &mut App, bits: u32) {
     if bits & (NAV | CONN | SUBS | ENTRY) != 0 {
         refresh_watchers(app);
     }
+    #[cfg(target_os = "macos")]
+    if app.mini.open && !(app.visible && app.ui.native.open) {
+        crate::native::sync(app, bits);
+    }
+    crate::mini::sync(app, bits);
     app.ui.stale |= bits;
     if app.ui.stale == 0 || !app.visible {
         return;
+    }
+    #[cfg(target_os = "macos")]
+    if app.ui.native.open {
+        let bits = std::mem::take(&mut app.ui.stale);
+        return crate::native::sync(app, bits);
     }
     let Some(w) = app.ui.win.as_ref().map(|w| w.clone_strong()) else { return };
     let mut ui = std::mem::take(&mut app.ui);
@@ -855,10 +930,14 @@ pub fn sync(app: &mut App, bits: u32) {
     app.ui = ui;
 }
 
-fn refresh_watchers(app: &mut App) {
-    let shown = app.visible && app.ui.win.is_some();
-    let stats = shown && app.phase == Phase::On && app.ui.home_shown(app);
-    app.set_stats(stats);
+pub fn refresh_watchers(app: &mut App) {
+    let shown = app.visible && app.ui.drawn();
+    #[cfg(target_os = "macos")]
+    let settings = app.nav == "settings" || crate::native::prefs_open(app);
+    #[cfg(not(target_os = "macos"))]
+    let settings = app.nav == "settings";
+    let stats = app.mini.open || shown && app.ui.home_shown(app);
+    app.set_stats(stats && app.phase == Phase::On);
     let log = shown && app.nav == "log";
     if log && !app.ui.log_tick.active() {
         app.log.poll();
@@ -874,7 +953,7 @@ fn refresh_watchers(app: &mut App) {
         app.log.forget();
     }
     let flows = shown && app.nav == "routes" && app.ui.pane.view == View::Flows && app.phase == Phase::On;
-    let usage = shown && app.nav == "settings" && app.settings_page == "Diag" && app.phase == Phase::On;
+    let usage = shown && settings && app.settings_page == "Diag" && app.phase == Phase::On;
     if usage && !app.ui.usage_tick.active() {
         pages::poll_usage(app);
         app.ui.usage_tick.every(USAGE_MS, pages::poll_usage);
@@ -890,19 +969,24 @@ fn refresh_watchers(app: &mut App) {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub fn backend() -> Result<(), String> {
-    let made = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into());
-    #[cfg(target_os = "linux")]
-    let made = made.with_winit_window_attributes_hook(|a| {
-        use winit::platform::wayland::WindowAttributesExtWayland;
-        use winit::platform::x11::WindowAttributesExtX11;
+    use winit::platform::wayland::WindowAttributesExtWayland;
+    use winit::platform::x11::WindowAttributesExtX11;
+    let made = i_slint_backend_winit::Backend::builder().with_renderer_name("software").with_window_attributes_hook(|a| {
         let a = WindowAttributesExtWayland::with_name(a, "rynet", "rynet");
-        WindowAttributesExtX11::with_name(a, "rynet", "rynet")
+        crate::mini::attributes(WindowAttributesExtX11::with_name(a, "rynet", "rynet"))
     });
-    made.select().map_err(|e| e.to_string())?;
-    #[cfg(target_os = "linux")]
+    let made = made.build().map_err(|e| e.to_string())?;
+    slint::platform::set_platform(Box::new(crate::layer::Shell(made))).map_err(|e| e.to_string())?;
     order_fonts();
     Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn backend() -> Result<(), String> {
+    let made = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into());
+    made.with_winit_window_attributes_hook(crate::mini::attributes).select().map_err(|e| e.to_string())
 }
 
 #[cfg(target_os = "linux")]
@@ -931,19 +1015,19 @@ fn override_size() -> Option<(f32, f32)> {
     Some((w.parse().ok()?, h.parse().ok()?))
 }
 
-fn own_scale(app: &App) -> Option<f32> {
+pub fn own_scale(app: &App) -> Option<f32> {
     let own = app.settings.ui_scale;
     (own > 0).then(|| own as f32 / 100.0)
 }
 
-fn rescale(app: &App, w: &Main) -> f32 {
-    let system = || w.window().with_winit_window(|x| x.scale_factor() as f32).unwrap_or(1.0);
+pub fn rescale(app: &App, w: &slint::Window) -> f32 {
+    let system = || w.with_winit_window(|x| x.scale_factor() as f32).unwrap_or(1.0);
     let k = own_scale(app).unwrap_or_else(system);
-    if (w.window().scale_factor() - k).abs() > 0.001 {
-        let _ = w.window().dispatch_event_with_result(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: k });
-        if let Some(size) = w.window().with_winit_window(|x| x.inner_size()) {
+    if (w.scale_factor() - k).abs() > 0.001 {
+        let _ = w.dispatch_event_with_result(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: k });
+        if let Some(size) = w.with_winit_window(|x| x.inner_size()) {
             let size = slint::PhysicalSize::new(size.width, size.height).to_logical(k);
-            let _ = w.window().dispatch_event_with_result(slint::platform::WindowEvent::Resized { size });
+            let _ = w.dispatch_event_with_result(slint::platform::WindowEvent::Resized { size });
         }
     }
     k
@@ -951,7 +1035,7 @@ fn rescale(app: &App, w: &Main) -> f32 {
 
 pub fn scale(app: &mut App) {
     let Some(w) = app.ui.win.as_ref().map(|w| w.clone_strong()) else { return };
-    let k = rescale(app, &w);
+    let k = rescale(app, w.window());
     w.global::<Theme>().set_hair(1f32.max(1.0 / k));
     if app.ui.pics.scale != k {
         app.ui.pics = Pics { scale: k, ..Default::default() };
@@ -961,8 +1045,7 @@ pub fn scale(app: &mut App) {
     }
 }
 
-fn dress(w: &Main) {
-    let (g, i) = (w.global::<Theme>(), w.global::<Icons>());
+pub fn dress(g: &Theme, i: &Icons) {
     let font = icons::system();
     g.set_fluent(theme::fluent());
     g.set_glyphs(font.unwrap_or("ryNet Icons").into());
@@ -975,13 +1058,49 @@ pub fn restyle(app: &mut App) {
     if !theme::restyle(&app.settings) {
         return;
     }
+    #[cfg(target_os = "macos")]
+    if theme::native() || app.ui.native.open {
+        return rt::later(0, |app| {
+            if app.ui.native.open {
+                crate::native::close(app);
+                app.nav = "settings".into();
+            } else {
+                app.ui.forget();
+            }
+            show(app);
+        });
+    }
     let Some(w) = &app.ui.win else { return };
-    dress(w);
+    dress(&w.global::<Theme>(), &w.global::<Icons>());
     app.ui.pics = Pics { scale: app.ui.pics.scale, ..Default::default() };
     app.ui.look = None;
     app.ui.models.strips.clear();
     app.ui.page_key.clear();
     app.mark(ALL);
+}
+
+pub fn draw(a: &Art) {
+    a.on_wave(|phase, size| art::wave(phase as f64, size as f64).into());
+    a.on_letters(|text| {
+        let all: Vec<SharedString> = text.chars().map(|c| c.to_string().into()).collect();
+        Rc::new(VecModel::from(all)).into()
+    });
+    a.on_solid(|glyph| match icons::solid(&glyph) {
+        Some((text, own)) => Solid { text: text.into(), own },
+        None => Solid { text: glyph, own: false },
+    });
+    a.on_service(|key| match key.len() > 20 && key.starts_with(['M', 'm']) {
+        true => key,
+        false => SERVICES.iter().find(|s| s.0 == key.as_str()).map_or("", |s| s.1).into(),
+    });
+    a.on_dots(|w, h, full, inset, x, y, core, scale, accent, bg, dark, shown, wave| {
+        let rgb = |c: Color| [c.red(), c.green(), c.blue()];
+        art::sky(&art::Field { w, h, full, inset, x, y, core, scale, accent: rgb(accent), bg: rgb(bg), dark }, shown, wave)
+    });
+    a.on_haze(|w, h, full, inset, x, y, scale, accent, bg, dark| {
+        let rgb = |c: Color| [c.red(), c.green(), c.blue()];
+        art::haze(&art::Field { w, h, full, inset, x, y, core: 0.0, scale, accent: rgb(accent), bg: rgb(bg), dark })
+    });
 }
 
 fn build(app: &mut App) -> Option<Main> {
@@ -994,28 +1113,8 @@ fn build(app: &mut App) -> Option<Main> {
     };
     w.global::<L>().set_ru(ru());
     theme::restyle(&app.settings);
-    dress(&w);
-    w.global::<Art>().on_wave(|phase, size| art::wave(phase as f64, size as f64).into());
-    w.global::<Art>().on_letters(|text| {
-        let all: Vec<SharedString> = text.chars().map(|c| c.to_string().into()).collect();
-        Rc::new(VecModel::from(all)).into()
-    });
-    w.global::<Art>().on_solid(|glyph| match icons::solid(&glyph) {
-        Some((text, own)) => Solid { text: text.into(), own },
-        None => Solid { text: glyph, own: false },
-    });
-    w.global::<Art>().on_service(|key| match key.len() > 20 && key.starts_with(['M', 'm']) {
-        true => key,
-        false => SERVICES.iter().find(|s| s.0 == key.as_str()).map_or("", |s| s.1).into(),
-    });
-    w.global::<Art>().on_dots(|w, h, full, inset, x, y, core, scale, accent, bg, dark, shown, wave| {
-        let rgb = |c: Color| [c.red(), c.green(), c.blue()];
-        art::sky(&art::Field { w, h, full, inset, x, y, core, scale, accent: rgb(accent), bg: rgb(bg), dark }, shown, wave)
-    });
-    w.global::<Art>().on_haze(|w, h, full, inset, x, y, scale, accent, bg, dark| {
-        let rgb = |c: Color| [c.red(), c.green(), c.blue()];
-        art::haze(&art::Field { w, h, full, inset, x, y, core: 0.0, scale, accent: rgb(accent), bg: rgb(bg), dark })
-    });
+    dress(&w.global::<Theme>(), &w.global::<Icons>());
+    draw(&w.global::<Art>());
     let s = w.global::<S>();
     let m = &app.ui.models;
     s.set_strips(m.strips.rc());
@@ -1106,7 +1205,7 @@ fn see(app: &mut App, on: bool) {
 }
 
 fn poll_theme(app: &mut App) {
-    let every = if platform::WINDOWS { 15_000 } else { 4_000 };
+    let every = if cfg!(target_os = "linux") { 4_000 } else { 15_000 };
     app.ui.theme_tick.every(every, |_| recheck_theme());
 }
 
@@ -1128,6 +1227,13 @@ fn remember(app: &mut App) {
 
 pub fn show(app: &mut App) {
     app.ui.drop.stop();
+    #[cfg(target_os = "macos")]
+    {
+        theme::restyle(&app.settings);
+        if theme::native() && crate::native::show(app) {
+            return;
+        }
+    }
     let fresh = app.ui.win.is_none();
     if fresh {
         app.ui.win = build(app);
@@ -1143,7 +1249,12 @@ pub fn show(app: &mut App) {
     app.ui.tint(&w);
     let _ = slint::spawn_local(async move {
         if w.window().winit_window().await.is_ok() {
-            rt::with(scale);
+            rt::with(move |app| {
+                scale(app);
+                if cfg!(target_os = "macos") {
+                    app.ui.tint(&w);
+                }
+            });
         }
     });
     poll_theme(app);

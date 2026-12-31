@@ -119,8 +119,10 @@ export component Backdrop inherits Rectangle {
     }
 }
 
-component Orb inherits Press {
+export component Orb inherits Press {
     in property <length> d;
+    in property <length> glyph: 28px;
+    in property <string> sign: Icons.power-settings-new;
     property <bool> on: S.status == 2;
     property <bool> failed: S.status == 3 || S.down;
     property <float> turn;
@@ -167,8 +169,8 @@ component Orb inherits Press {
     Icon {
         x: (parent.width - self.width) / 2 + root.shift;
         y: (parent.height - self.height) / 2;
-        size: 28px;
-        text: Icons.power-settings-new;
+        size: root.glyph;
+        text: root.sign;
         color: root.good ? Theme.orb-icon-on : Theme.orb-icon;
     }
 }

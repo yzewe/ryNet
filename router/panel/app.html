@@ -283,14 +283,14 @@ function parseRule(s,i){const p=String(s).split(',').map(x=>x.trim()),type=(p[0]
  return{i,raw:s,type,arg,target,opt,cat:target=='DIRECT'?'direct':target=='REJECT'?'block':'proxy'}}
 const RT={'RULE-SET':'список','DOMAIN-SUFFIX':'домен и поддомены','DOMAIN':'только этот домен','DOMAIN-KEYWORD':'слово в адресе','DOMAIN-REGEX':'шаблон адреса','IP-CIDR':'сеть','IP-CIDR6':'сеть IPv6','SRC-IP-CIDR':'устройство в сети','GEOIP':'страна по IP','GEOSITE':'geosite','DST-PORT':'порт','PROCESS-NAME':'программа','AND':'составное','OR':'составное','NOT':'составное'};
 function ruleTitle(r){if(/^(AND|OR|NOT)$/.test(r.type))return r.arg.replace(/[()]/g,' ').replace(/\s+/g,' ').replace(/,/g,' ').trim().slice(0,60);
- if(r.type=='RULE-SET'){const p=LISTS[r.arg];return r.arg+(p&&p.behavior=='ipcidr'?'':'')}return r.arg||r.type}
-function ruleSub(r){if(r.type=='RULE-SET'){const p=LISTS[r.arg];return p?(p.behavior=='ipcidr'?'список адресов':'список доменов')+' · '+ago(p.updatedAgoSeconds):'список'}return RT[r.type]||r.type}
+ return r.arg||r.type}
+function ruleSub(r){if(r.type=='RULE-SET'){const p=LISTS[r.arg];return p?({ipcidr:'список адресов',domain:'список доменов'}[p.behavior]||'список доменов и адресов')+' · '+ago(p.updatedAgoSeconds):'список'}return RT[r.type]||r.type}
 function ruleFrom(v,target){v=v.trim();if(!v)return null;
  if(/^https?:\/\//i.test(v)){let u;try{u=new URL(v)}catch(e){return null}const file=decodeURIComponent(u.pathname.split('/').pop()||u.host);
   let name=file.replace(/\.(mrs|ya?ml|txt|list|lst)$/i,'').replace(/[^\p{L}\d.-]+/gu,'-').replace(/^-+|-+$/g,'').toLowerCase()||u.host;
   const taken=new Set(Object.keys(CFG.ruleProviders||{}));let n=name,k=2;while(taken.has(n))n=`${name}-${k++}`;
   const format=/\.mrs$/i.test(file)?'mrs':/\.ya?ml$/i.test(file)?'yaml':'text';
-  const behavior=format=='yaml'?'classical':/(^|[^a-z])(ip|cidr|ipv4|subnet)/i.test(file)?'ipcidr':'domain';
+  const behavior=format=='mrs'?/(^|[^a-z])(ip|cidr|ipv4|subnet)/i.test(file)?'ipcidr':'domain':'auto';
   const proxy=(CFG.groups||[]).find(g=>!/direct/i.test(g.name));
   return{provider:[n,{url:v,behavior,format,interval:86400,...(proxy?{proxy:proxy.name}:{})}],rule:`RULE-SET,${n},${target}`}}
  if(/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(v))return{rule:`IP-CIDR,${v.includes('/')?v:v+'/32'},${target},no-resolve`};

@@ -757,6 +757,7 @@ pub fn from_config(body: &str, remarks: &str) -> Option<(Vec<Entry>, String)> {
         v @ Value::Object(_) => vec![v],
         _ => return None,
     };
+    let remarks = before(remarks, "\u{1f}");
     let config = configs.iter().find(|c| remarks.is_empty() || c["remarks"].as_str().unwrap_or_default() == remarks)?;
     let rules = array(config["routing"].get("rules"));
     if rules.is_empty() {
@@ -818,6 +819,16 @@ mod tests {
         for bad in ["bad line", "DOMAIN", "DOMAIN,", "IP-CIDR,300.1.1.1/8", "DST-PORT,http", "NETWORK,icmp", "AND,(DOMAIN,a", "IP-ASN,1"] {
             assert_eq!(wrong_row(&format!("DOMAIN,a.b\n\n{bad}\nDOMAIN,c.d")), Some(3), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_server_inside_a_balancer_has_the_rules_of_its_balancer() {
+        let body = r#"[{"remarks":"A","outbounds":[{"tag":"proxy-2","protocol":"vless"},{"tag":"direct","protocol":"freedom"}],
+            "routing":{"rules":[{"domain":["domain:vk.com"],"outboundTag":"direct"},{"network":"tcp,udp","balancerTag":"b"}]}},
+            {"remarks":"B","outbounds":[{"tag":"proxy","protocol":"vless"}]}]"#;
+        let (entries, rest) = from_config(body, "A\u{1f}proxy-2").unwrap();
+        assert_eq!((entries.len(), rest.as_str()), (1, "proxy"));
+        assert!(from_config(body, "B").is_none());
     }
 
     fn work() -> Route {

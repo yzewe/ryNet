@@ -179,13 +179,13 @@ fn provider(name: &str, v: &Value) -> Result<Provider> {
             "text"
         })
         .to_ascii_lowercase();
-    let behavior = v.get("behavior").and_then(Value::as_str).unwrap_or("classical").to_ascii_lowercase();
+    let behavior = v.get("behavior").and_then(Value::as_str).unwrap_or("auto").to_ascii_lowercase();
     ensure!(
-        matches!(behavior.as_str(), "domain" | "ipcidr" | "classical"),
+        matches!(behavior.as_str(), "domain" | "ipcidr" | "classical" | "auto"),
         "provider {name}: behavior must be domain, ipcidr or classical"
     );
     ensure!(matches!(format.as_str(), "mrs" | "yaml" | "text"), "provider {name}: format must be mrs, yaml or text");
-    ensure!(format != "mrs" || behavior != "classical", "provider {name}: mrs holds only domain or ipcidr sets");
+    ensure!(format != "mrs" || matches!(behavior.as_str(), "domain" | "ipcidr"), "provider {name}: mrs holds only domain or ipcidr sets");
     let proxy = v.get("proxy").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != DIRECT).map(str::to_owned);
     Ok(Provider { name: name.to_string(), proxy, url, behavior, format, interval: secs(v, "interval", 86400)? })
 }
@@ -561,10 +561,10 @@ pub fn build(
                 }
                 drop(domains);
                 sums.insert(key.clone(), sum);
-                geo.geoip.insert(key, c);
+                geo.geoip.insert(key.clone(), c);
             }
             let behavior = match p.behavior.as_str() {
-                "domain" => "domain",
+                "domain" if geo.geoip.get(&key).is_none_or(Vec::is_empty) => "domain",
                 "ipcidr" => "ipcidr",
                 _ => "classical",
             };
@@ -660,7 +660,7 @@ pub fn parse_provider(p: &Provider, data: &[u8]) -> Result<(String, Vec<(std::ne
         });
     }
     let text = std::str::from_utf8(data).with_context(|| format!("provider {}: not UTF-8", p.name))?;
-    let (domains, cidrs) = rv_rules::mihomo::parse_rule_set(text, Some(&p.behavior));
+    let (domains, cidrs) = rv_rules::mihomo::parse_rule_set(text, Some(p.behavior.as_str()).filter(|b| *b != "auto"));
     let mut out = String::new();
     for d in domains {
         let line = if let Some(x) = d.strip_prefix("domain:") {
@@ -744,6 +744,28 @@ mod tests {
             *v2.pointer_mut(ptr).unwrap() = v;
             let r = RouterConfig::parse(&v2.to_string()).and_then(|c| build(&c, &subs(), tables(), None));
             assert!(r.is_err(), "{ptr}");
+        }
+    }
+
+    #[test]
+    fn mixed_text_lists_match_names_and_networks() {
+        for behavior in [Some("domain"), Some("auto"), None] {
+            let mut v = sample();
+            v["ruleProviders"]["list"] = json!({"url": "http://127.0.0.1:1/list.txt", "format": "text"});
+            if let Some(b) = behavior {
+                v["ruleProviders"]["list"]["behavior"] = json!(b);
+            }
+            let cfg = RouterConfig::parse(&v.to_string()).unwrap();
+            let list = parse_provider(&cfg.providers[0], b"telegram.org\n91.108.4.0/22\n").unwrap();
+            assert_eq!(list, ("+.telegram.org\n".to_string(), vec![("91.108.4.0".parse().unwrap(), 22)]), "{behavior:?}");
+            let b = build(&cfg, &subs(), Tables { providers: HashMap::from([("list".into(), list)]), ..tables() }, None).unwrap();
+            let router = rv_rules::Router::new(b.profile.routing.as_ref().unwrap(), &b.geo).unwrap();
+            let went = |name: Option<&str>, ip: &str| {
+                router.route(&rv_rules::RouteCtx::new(name, Some(ip.parse().unwrap()), 80, rv_rules::Network::Tcp))
+            };
+            let yt = went(Some("web.telegram.org"), "203.0.113.1");
+            assert_ne!(yt, went(Some("example.com"), "203.0.113.1"), "{behavior:?}");
+            assert_eq!(yt, went(None, "91.108.5.1"), "{behavior:?}");
         }
     }
 

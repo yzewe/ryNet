@@ -269,7 +269,7 @@ class RynetService : VpnService() {
 
             ACTION_APPLY -> {
                 val (sel, was) = applied ?: (null to null)
-                if (sel != null && was != null && VpnState.load(this).status.active && Settings.load(this).on(sel).tunnelDiffers(was)) connect(sel)
+                if (sel != null && was != null && VpnState.load(this).status.active && (intent.getBooleanExtra(EXTRA_LISTS, false) || Settings.load(this).on(sel).tunnelDiffers(was))) connect(sel)
                 if (idle()) stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -1413,6 +1413,7 @@ class RynetService : VpnService() {
         const val ACTION_LOCK_OFF = "dev.yzewe.rynet.LOCK_OFF"
         internal const val EXTRA_REASON = "reason"
         private const val EXTRA_MINUTES = "minutes"
+        private const val EXTRA_LISTS = "lists"
         private const val CORE_DNS_FIRST_MS = 1500L
         private const val DOH_FIRST_MS = 1500L
         private const val KNOWN_HOSTS_MS = 4000L
@@ -1611,6 +1612,10 @@ class RynetService : VpnService() {
 
         fun applyTunnel(ctx: Context) {
             if (VpnState.load(ctx).status.active) runCatching { send(ctx, ACTION_APPLY) }
+        }
+
+        fun applyLists(ctx: Context) {
+            if (VpnState.load(ctx).status.active) runCatching { send(ctx, ACTION_APPLY) { putExtra(EXTRA_LISTS, true) } }
         }
 
         fun unblock(ctx: Context) = send(ctx, ACTION_UNBLOCK)

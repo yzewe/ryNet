@@ -45,6 +45,7 @@ pub fn passing(e: &Error) -> bool {
         "no http response",
         "not select h2",
         "header-custom",
+        "xicmp: no permission",
         "websocket: bad handshake",
         "httpupgrade: unrecognized reply",
         " 404",
@@ -107,6 +108,8 @@ fn by_text(text: &str) -> Option<&'static str> {
         )
     } else if has("header-custom: the server answered") {
         t("Маска не подошла: сервер ответил другим заголовком", "The mask did not match: the server sent a different header")
+    } else if has("xicmp: no permission") {
+        t("Маскировка под ping работает только с правами администратора", "Ping masking needs administrator rights")
     } else if has("not select h2") {
         t("Сервер не поддерживает HTTP/2 (XHTTP/gRPC)", "The server does not support HTTP/2 (XHTTP/gRPC)")
     } else if has("websocket: bad handshake") || has("httpupgrade: unrecognized reply") || has("http ") && has(" 404") {

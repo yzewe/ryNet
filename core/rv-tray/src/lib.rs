@@ -6,9 +6,15 @@ mod imp;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod imp;
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod imp;
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 #[path = "none.rs"]
 mod imp;
+
+#[cfg(target_os = "macos")]
+pub use imp::{anchor, menu};
 
 #[derive(Clone, Default)]
 pub struct Icon {
@@ -54,9 +60,12 @@ impl State {
 pub enum Event {
     Ready(bool),
     Open,
+    Peek(i32, i32),
     Toggle,
     Quit,
     Server(String),
+    Link(String),
+    File(String),
 }
 
 struct Shared {

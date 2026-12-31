@@ -1,0 +1,195 @@
+import { Theme, L, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { S } from "state.slint";
+import { T, Icon, Btn, IconBtn, Seg, Digits, Spinner, HintView, Chip, ChipBar, Rail } from "kit.slint";
+import { Orb, Backdrop } from "home.slint";
+import { StripView } from "servers.slint";
+import { ListView } from "std-widgets.slint";
+
+component Sum inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> text;
+    spacing: 4px;
+    alignment: start;
+    VerticalLayout { alignment: center; Icon { size: 13px; text: root.icon; color: Theme.text3; } }
+    Digits { text: root.text; tint: Theme.text2; size: 12px; }
+}
+
+export component Mini inherits Window {
+    in property <length> round;
+    in property <length> list-tall;
+    in property <bool> floats;
+    in property <bool> shown;
+    in property <int> rise: 1;
+    in property <string> facts;
+    in property <length> most: 4000px;
+    title: "ryNet";
+    icon: @image-url("../assets/icons/app-128.png");
+    no-frame: true;
+    always-on-top: true;
+    background: root.floats ? transparent : Theme.bg;
+    default-font-size: Theme.size;
+    default-font-family: Theme.words;
+    out property <length> tall: body.preferred-height;
+    min-width: 344px;
+    max-width: 344px;
+    preferred-width: 344px;
+    min-height: root.tall;
+    max-height: root.tall;
+    preferred-height: root.tall;
+    changed tall => { S.act("mini:fit", ""); }
+
+    public function rest() { keys.focus(); }
+    public function aim(y: length) { list.content-y = -y; }
+    init => { keys.focus(); }
+
+    property <bool> bad: S.status == 3 || S.down;
+    property <length> side: 16px;
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { S.act("mini:close", ""); return accept; }
+            reject
+        }
+        sheet := Rectangle {
+            property <float> t: root.shown || !root.floats ? 1 : 0;
+            animate t { duration: root.shown ? 220ms : 0ms; easing: Motion.glide; }
+            y: (1 - self.t) * -10px * root.rise;
+            opacity: min(1, self.t * 1.4);
+            border-radius: root.round;
+            border-width: root.floats ? Theme.hair : 0px;
+            border-color: Theme.line;
+            background: Theme.bg;
+            clip: true;
+            Backdrop {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 116px;
+                lit: S.status == 2 && !S.down;
+                full: parent.width;
+                at-x: orb.x + orb.width / 2;
+                at-y: orb.y + orb.height / 2;
+                core: orb.width / 2;
+            }
+            body := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: self.preferred-height;
+                head := VerticalLayout {
+                    Rectangle {
+                        height: 104px;
+                        VerticalLayout {
+                            x: root.side;
+                            y: 0px;
+                            width: orb.x - self.x - 12px;
+                            height: parent.height;
+                            alignment: center;
+                            spacing: 3px;
+                            T { text: S.title; font-size: 17px; font-weight: 600; color: root.bad ? Theme.bad : Theme.text; }
+                            HorizontalLayout {
+                                spacing: 7px;
+                                if S.card.mini.width > 0: VerticalLayout { alignment: center; Image { width: 20px; height: 15px; source: S.card.mini; } }
+                                T { text: S.place; color: Theme.text2; min-width: 0px; horizontal-stretch: 1; }
+                            }
+                            if S.status == 2: HorizontalLayout {
+                                padding-top: 3px;
+                                spacing: 10px;
+                                alignment: start;
+                                Digits { text: S.clock; tint: Theme.text2; size: 12px; }
+                                Sum { icon: Icons.arrow-downward; text: S.got; }
+                                Sum { icon: Icons.arrow-upward; text: S.sent; }
+                            }
+                        }
+                        orb := Orb { x: parent.width - self.width - root.side; y: (parent.height - self.height) / 2 + 4px; d: 72px; glyph: 24px; }
+                    }
+                    if S.status == 3 || (S.status == 1 && S.why != ""): VerticalLayout {
+                        padding-left: root.side;
+                        padding-right: root.side;
+                        padding-bottom: 12px;
+                        spacing: 10px;
+                        T { text: S.why; color: Theme.text2; wrap: word-wrap; }
+                        if S.status == 3: HorizontalLayout {
+                            alignment: start;
+                            spacing: 8px;
+                            Btn { text: S.blocked ? L.t("Снять блокировку", "Unblock traffic") : L.t("Повторить", "Retry"); icon: S.blocked ? "" : Icons.refresh; clicked => { S.act(S.blocked ? "home:off" : "home:retry", ""); } }
+                            if S.port-busy: Btn { kind: Theme.fluent ? "line" : "soft"; text: L.t("Сменить порт", "Change port"); clicked => { S.act("home:port", ""); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: root.side;
+                        padding-right: root.side;
+                        Seg { height: Theme.fluent ? 32px : 34px; opts: [{ text: L.t("Весь трафик", "All traffic") }, { text: L.t("Прокси", "Proxy") }]; at: S.mode; picked(i) => { S.act("home:mode", i); } }
+                    }
+                    Rectangle {
+                        height: 48px;
+                        if S.subs.length < 2: T { x: root.side; width: parent.width - 80px; height: 100%; text: S.subs.length == 1 ? S.subs[0].text : ""; font-weight: 600; color: Theme.text2; }
+                        if S.subs.length > 1: ChipBar {
+                            x: root.side;
+                            y: (parent.height - self.height) / 2;
+                            width: parent.width - 2 * root.side - 40px;
+                            for s in S.subs: Chip { text: s.text; tab: true; on: s.on; ready: true; clicked => { S.act("srv:sub", s.id); } }
+                        }
+                        IconBtn {
+                            x: parent.width - self.width - root.side + 4px;
+                            y: (parent.height - self.height) / 2;
+                            icon: S.pinging ? Icons.stop : Icons.bolt;
+                            tip: S.pinging ? L.t("Остановить проверку", "Stop checking") : L.t("Проверить пинг", "Check ping");
+                            clicked => { S.act("srv:ping", ""); }
+                            if S.pinging: Spinner { x: 0px; y: 0px; size: parent.width; thick: 2px; sweep: max(0.08, S.ping-done); }
+                        }
+                    }
+                    if root.facts != "": HorizontalLayout {
+                        height: 26px;
+                        padding-left: root.side;
+                        padding-right: root.side;
+                        padding-bottom: 10px;
+                        T { text: root.facts; font-size: 12px; color: Theme.text2; }
+                    }
+                }
+                Rectangle {
+                    height: min(root.list-tall, max(120px, root.most - head.preferred-height - foot.height));
+                    clip: true;
+                    list := ListView {
+                        x: root.side - (Theme.fluent ? 8px : 4px);
+                        width: parent.width - self.x;
+                        height: 100%;
+                        horizontal-scrollbar-policy: always-off;
+                        vertical-scrollbar-policy: Theme.fluent ? as-needed : always-off;
+                        for s in S.strips: StripView { s: s; cols: 1; bare: true; room: list.width - root.side + (Theme.fluent ? 8px : 4px) - self.x; }
+                    }
+                    Rail { x: parent.width - self.width; at <=> list.content-y; view: list.visible-height; whole: list.content-height; }
+                    if S.empty: T { x: root.side; width: parent.width - 2 * root.side; height: 100%; horizontal-alignment: center; wrap: word-wrap; text: L.t("В этой подписке нет серверов", "No servers in this subscription"); color: Theme.text2; }
+                }
+                foot := Rectangle {
+                    height: Theme.fluent ? 56px : 60px;
+                    background: Theme.fluent ? Theme.side : transparent;
+                    if Theme.fluent: Rectangle { y: 0px; height: Theme.hair; background: Theme.line; }
+                    HorizontalLayout {
+                        padding-left: root.side;
+                        padding-right: root.side - 4px;
+                        spacing: 4px;
+                        VerticalLayout { alignment: center; Btn { text: L.t("Открыть ryNet", "Open ryNet"); clicked => { S.act("mini:open", ""); } } }
+                        Rectangle { }
+                        VerticalLayout { alignment: center; IconBtn { icon: Icons.settings; tip: L.t("Настройки", "Settings"); clicked => { S.act("mini:settings", ""); } } }
+                        VerticalLayout { alignment: center; Btn { kind: "flat"; text: L.t("Выйти", "Quit"); clicked => { S.act("mini:quit", ""); } } }
+                    }
+                }
+            }
+            if S.notice != "": Rectangle {
+                x: 12px;
+                y: parent.height - self.height - 66px;
+                width: parent.width - 24px;
+                height: said.preferred-height + 22px;
+                border-radius: Theme.fluent ? Theme.sheet : 14px;
+                border-width: Theme.hair;
+                border-color: Theme.line;
+                background: Theme.menu;
+                TouchArea { clicked => { S.act("win:notice", ""); } }
+                said := T { x: 14px; width: parent.width - 28px; height: 100%; text: S.notice; wrap: word-wrap; max-lines: 3; }
+            }
+        }
+    }
+    HintView { room-x: root.width; room-y: root.height; }
+}

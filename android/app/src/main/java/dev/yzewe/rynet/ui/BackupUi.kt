@@ -1,5 +1,7 @@
 package dev.yzewe.rynet.ui
 
+import android.net.Uri
+import android.widget.Toast
 import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,11 +18,13 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,11 +120,30 @@ fun BackupSection(settings: Settings, onImported: (Settings) -> Unit) {
 
 @Composable
 internal fun rememberRestore(onImported: (Settings) -> Unit, onNote: (String?) -> Unit): () -> Unit {
+    val read = rememberRead(onImported, onNote)
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(read) }
+    return { open.launch(arrayOf("*/*")) }
+}
+
+@Composable
+internal fun RestoreFile(file: Uri, onImported: (Settings) -> Unit) {
+    val ctx = LocalContext.current
+    var taken by rememberSaveable { mutableStateOf(false) }
+    val read = rememberRead(onImported) { note -> note?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() } }
+    LaunchedEffect(file) {
+        if (!taken) {
+            taken = true
+            read(file)
+        }
+    }
+}
+
+@Composable
+private fun rememberRead(onImported: (Settings) -> Unit, onNote: (String?) -> Unit): (Uri) -> Unit {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<Backup.Snapshot?>(null) }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val read = { uri: Uri ->
         scope.launch {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
@@ -132,6 +155,7 @@ internal fun rememberRestore(onImported: (Settings) -> Unit, onNote: (String?) -
                 onNote(null)
             }.onFailure { onNote((it as? Backup.Invalid)?.let { e -> ctx.getString(e.reason) } ?: (it as? IllegalStateException)?.message ?: ctx.getString(R.string.settings_backup_read_failed)) }
         }
+        Unit
     }
     snapshot?.let { snap ->
         PartsSheet(
@@ -151,7 +175,7 @@ internal fun rememberRestore(onImported: (Settings) -> Unit, onNote: (String?) -
             warning = stringResource(R.string.settings_backup_warning)
         )
     }
-    return { open.launch(arrayOf("*/*")) }
+    return read
 }
 
 @Composable

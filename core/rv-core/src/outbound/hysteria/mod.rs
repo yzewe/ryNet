@@ -1,7 +1,6 @@
 pub(crate) mod cc;
 mod h3;
-pub(crate) mod hop;
-mod proto;
+pub(crate) mod proto;
 pub(crate) mod socket;
 
 #[cfg(fuzzing)]
@@ -45,7 +44,6 @@ const IDLE_MARGIN: Duration = Duration::from_secs(5);
 pub struct Client {
     address: String,
     port: u16,
-    hop_ports: Vec<u16>,
     family: rv_config::Family,
     auth: String,
     server_name: String,
@@ -171,7 +169,6 @@ impl Client {
         Ok(Rc::new_cyclic(|me| Self {
             address: h.address.clone(),
             port: h.port,
-            hop_ports: quic.udp_hop_ports.clone(),
             family: ob.stream.sockopt.family,
             auth: h.auth.clone(),
             server_name: if tls.server_name.is_empty() { h.address.clone() } else { tls.server_name.clone() },
@@ -257,12 +254,14 @@ impl Client {
     }
 
     async fn dial(&self) -> Result<Conn, Error> {
-        let ips = rv_net::resolve_protected(&self.address, self.protect.as_ref()).await?;
-        let ip = crate::outbound::dial::udp_ip(&ips, self.family).ok_or_else(|| Error::Io(io::ErrorKind::NotFound.into()))?;
-        let port = match self.hop_ports.len() {
-            0 => self.port,
-            n => self.hop_ports[proto::random_u32() as usize % n],
+        let ip = match crate::quic::mask_ip(&self.masks) {
+            Some(ip) => ip,
+            None => {
+                let ips = rv_net::resolve_protected(&self.address, self.protect.as_ref()).await?;
+                crate::outbound::dial::udp_ip(&ips, self.family).ok_or_else(|| Error::Io(io::ErrorKind::NotFound.into()))?
+            }
         };
+        let port = crate::quic::first_port(self.port, &self.quic, &self.masks);
         let server = SocketAddr::new(ip, port);
         let endpoint =
             crate::quic::socket_endpoint(server, &self.quic, &self.masks, self.protect.as_ref(), 4, !self.quic.disable_chrome_parrot)?;
@@ -307,7 +306,7 @@ impl Client {
         drop(recv);
         let q = &self.quic;
         match q.congestion.as_str() {
-            "" | "brutal" if q.brutal_up > 0 && resp.cc_rx > 0 => bps.store(q.brutal_up.min(resp.cc_rx), Relaxed),
+            "" | "brutal" => bps.store(if resp.cc_rx > 0 { q.brutal_up.min(resp.cc_rx) } else { q.brutal_up }, Relaxed),
             "force-brutal" => bps.store(q.brutal_up, Relaxed),
             _ => {}
         }
@@ -629,6 +628,7 @@ mod fingerprint_tests {
         assert!(packets[0].iter().any(|(o, d)| *o as usize + d.len() == end), "the first Initial carries its tail");
         assert!(hello.windows(4).any(|w| w == b"ORIG"), "google_connection_options");
         assert!(hello.windows(4).any(|w| w == [0x44, 0xcd, 0x00, 0x05]), "ALPS");
+        assert!(hello.windows(6).any(|w| w == [0xca, 0x34, 0x00, 0xba, 0x00, 0xb8]), "trust anchors");
         drop(connecting);
         endpoint.close(0u8.into(), b"");
     }
@@ -707,7 +707,6 @@ mod pool_tests {
         Rc::new_cyclic(|me| Client {
             address: server.ip().to_string(),
             port: server.port(),
-            hop_ports: Vec::new(),
             family: rv_config::Family::Any,
             auth: String::new(),
             server_name: "test.local".into(),

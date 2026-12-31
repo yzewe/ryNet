@@ -166,6 +166,8 @@ fn is_fake(ip: &IpAddr) -> bool {
 }
 
 const SYSTEM_TTL: Duration = Duration::from_secs(300);
+const STALE_TTL: Duration = Duration::from_secs(30);
+const STALE_WAIT: Duration = Duration::from_secs(2);
 const LOOKUPS_MAX: usize = 512;
 
 #[derive(Default)]
@@ -176,14 +178,26 @@ impl Answers {
         self.0.get(host).filter(|(_, until)| now < *until).map(|(ips, _)| ips.clone())
     }
 
-    fn put(&mut self, host: &str, ips: &[IpAddr], now: std::time::Instant) {
-        if self.0.len() >= 64 {
-            self.0.retain(|_, (_, until)| now < *until);
-            if self.0.len() >= LOOKUPS_MAX {
-                self.0.clear();
-            }
+    fn put(&mut self, host: &str, ips: &[IpAddr], until: std::time::Instant) {
+        if self.0.len() >= LOOKUPS_MAX {
+            let mut ends: Vec<_> = self.0.values().map(|(_, until)| *until).collect();
+            ends.sort_unstable();
+            let middle = ends[ends.len() / 2];
+            self.0.retain(|_, (_, until)| *until > middle);
         }
-        self.0.insert(host.to_string(), (ips.to_vec(), now + SYSTEM_TTL));
+        self.0.insert(host.to_string(), (ips.to_vec(), until));
+    }
+
+    fn expire(&mut self, host: &str, now: std::time::Instant) {
+        if let Some((_, until)) = self.0.get_mut(host) {
+            *until = now.min(*until);
+        }
+    }
+
+    fn last_known(&mut self, host: &str, now: std::time::Instant) -> Option<Vec<IpAddr>> {
+        let (ips, until) = self.0.get_mut(host)?;
+        *until = (*until).max(now + STALE_TTL);
+        Some(ips.clone())
     }
 }
 
@@ -194,20 +208,25 @@ pub fn lookup_epoch() -> u64 {
     LOOKUP_EPOCH.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-fn forget_looked_up(host: Option<&str>) {
+fn forget_looked_up() {
     let mut names = LOOKED_UP.lock().unwrap_or_else(|e| e.into_inner());
-    let gone = match host {
-        Some(h) => names.take(h).into_iter().collect(),
-        None => std::mem::take(&mut *names),
-    };
+    let gone = std::mem::take(&mut *names);
     if let Some(hosts) = HOSTS.get().filter(|_| !gone.is_empty()) {
         hosts.write().unwrap_or_else(|e| e.into_inner()).retain(|h, _| !gone.contains(h));
     }
 }
 
+fn take_looked_up(host: &str) -> Option<Vec<IpAddr>> {
+    let mut names = LOOKED_UP.lock().unwrap_or_else(|e| e.into_inner());
+    if !names.remove(host) {
+        return None;
+    }
+    HOSTS.get()?.write().unwrap_or_else(|e| e.into_inner()).remove(host)
+}
+
 fn remember(host: &str, ips: &[IpAddr]) {
     if LOOKED_UP.lock().unwrap_or_else(|e| e.into_inner()).len() >= LOOKUPS_MAX {
-        forget_looked_up(None);
+        forget_looked_up();
     }
     add_hosts([(host.to_string(), ips.to_vec())].into());
     LOOKED_UP.lock().unwrap_or_else(|e| e.into_inner()).insert(host.to_string());
@@ -220,15 +239,22 @@ fn system_answers() -> std::sync::MutexGuard<'static, Option<Answers>> {
 }
 
 pub fn forget_host(host: &str) {
-    forget_looked_up(Some(host));
-    if let Some(a) = system_answers().as_mut() {
-        a.0.remove(host);
+    let now = std::time::Instant::now();
+    let known = take_looked_up(host);
+    let mut answers = system_answers();
+    match known {
+        Some(ips) => answers.get_or_insert_with(Answers::default).put(host, &ips, now),
+        None => {
+            if let Some(a) = answers.as_mut() {
+                a.expire(host, now);
+            }
+        }
     }
 }
 
 pub fn forget_lookups() {
     LOOKUP_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    forget_looked_up(None);
+    forget_looked_up();
     *system_answers() = None;
     bootstrap::forget();
 }
@@ -242,14 +268,23 @@ pub async fn resolve_protected(host: &str, protect: Option<&Protect>) -> io::Res
     {
         return Ok(ips);
     }
+    if let Some(ips) = system_answers().as_ref().and_then(|a| a.get(host, std::time::Instant::now())) {
+        return Ok(ips);
+    }
+    let r = look_up(host, protect).await;
+    if let Err(e) = &r
+        && let Some(ips) = system_answers().as_mut().and_then(|a| a.last_known(host, std::time::Instant::now()))
+    {
+        tracing::info!(target: "rv::dns", "{host}: {e}, the last known address is used");
+        return Ok(ips);
+    }
+    r
+}
+
+async fn look_up(host: &str, protect: Option<&Protect>) -> io::Result<Vec<IpAddr>> {
     let epoch = lookup_epoch();
     let mode = bootstrap::mode();
     let auto = mode == bootstrap::Bootstrap::Auto;
-    if (auto || mode == bootstrap::Bootstrap::System)
-        && let Some(ips) = system_answers().as_ref().and_then(|a| a.get(host, std::time::Instant::now()))
-    {
-        return Ok(ips);
-    }
     if mode != bootstrap::Bootstrap::System && !(auto && bootstrap::resting(std::time::Instant::now())) {
         let r = Box::pin(bootstrap::resolve(host, protect, mode)).await;
         if auto && epoch == lookup_epoch() {
@@ -266,9 +301,16 @@ pub async fn resolve_protected(host: &str, protect: Option<&Protect>) -> io::Res
             Err(_) => {}
         }
     }
-    let out = system_lookup(host, protect).await?;
+    let known = system_answers().as_ref().is_some_and(|a| a.0.contains_key(host));
+    let lookup = system_lookup(host, protect);
+    let out = if known {
+        let late = |_| Err(io::Error::new(io::ErrorKind::TimedOut, "system DNS timed out"));
+        tokio::time::timeout(STALE_WAIT, lookup).await.unwrap_or_else(late)?
+    } else {
+        lookup.await?
+    };
     if epoch == lookup_epoch() {
-        system_answers().get_or_insert_with(Answers::default).put(host, &out, std::time::Instant::now());
+        system_answers().get_or_insert_with(Answers::default).put(host, &out, std::time::Instant::now() + SYSTEM_TTL);
     }
     Ok(out)
 }
@@ -512,7 +554,9 @@ async fn dial_serial(ips: &[IpAddr], port: u16, opts: &DialOptions, deadline: to
 async fn attempt(ip: IpAddr, port: u16, opts: &DialOptions) -> io::Result<TcpStream> {
     let socket = Socket::new(if ip.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }, Type::STREAM, Some(Protocol::TCP))?;
     socket.set_nonblocking(true)?;
-    if let Some(protect) = &opts.protect {
+    if let Some(protect) = &opts.protect
+        && !(cfg!(target_os = "macos") && ip.is_loopback())
+    {
         protect(raw_socket(&socket))?;
     }
     if opts.tcp_no_delay {
@@ -704,41 +748,63 @@ fn ipv4_payload(packet: &[u8]) -> Option<&[u8]> {
     packet.get(size..)
 }
 
-pub async fn icmp_ping(ip: IpAddr, protect: Option<&Protect>, timeout: Duration) -> io::Result<Duration> {
-    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
-    let (domain, proto, request, reply) = match ip {
-        IpAddr::V4(_) => (Domain::IPV4, Protocol::ICMPV4, 8u8, 0u8),
-        IpAddr::V6(_) => (Domain::IPV6, Protocol::ICMPV6, 128u8, 129u8),
+#[derive(Clone, Copy, Debug)]
+pub struct EchoKind {
+    pub v6: bool,
+    headed: bool,
+    shared: bool,
+}
+
+impl EchoKind {
+    pub fn request(&self, id: u16, seq: u16, packet: &mut [u8]) {
+        packet[..4].copy_from_slice(&[if self.v6 { 128 } else { 8 }, 0, 0, 0]);
+        packet[4..6].copy_from_slice(&id.to_be_bytes());
+        packet[6..8].copy_from_slice(&seq.to_be_bytes());
+        if self.headed {
+            let sum = icmp_checksum(packet);
+            packet[2..4].copy_from_slice(&sum.to_be_bytes());
+        }
+    }
+
+    pub fn reply(&self, id: u16, packet: &[u8]) -> Option<usize> {
+        let echo = if self.headed { ipv4_payload(packet)? } else { packet };
+        let ours = echo.len() >= 8 && echo[0] == if self.v6 { 129 } else { 0 } && (!self.shared || echo[4..6] == id.to_be_bytes());
+        ours.then(|| packet.len() - echo.len() + 8)
+    }
+}
+
+pub fn echo_socket(v6: bool, protect: Option<&Protect>) -> io::Result<(std::net::UdpSocket, EchoKind)> {
+    let (domain, proto, any): (_, _, IpAddr) = if v6 {
+        (Domain::IPV6, Protocol::ICMPV6, std::net::Ipv6Addr::UNSPECIFIED.into())
+    } else {
+        (Domain::IPV4, Protocol::ICMPV4, std::net::Ipv4Addr::UNSPECIFIED.into())
     };
     let (socket, raw) = icmp_socket(domain, proto)?;
-    let headed = ip.is_ipv4() && (raw || cfg!(target_vendor = "apple"));
+    let shared = raw || cfg!(target_vendor = "apple");
     socket.set_nonblocking(true)?;
     if let Some(protect) = protect {
         protect(raw_socket(&socket))?;
     }
-    socket.connect(&SocketAddr::new(ip, 0).into())?;
-    let sock = tokio::net::UdpSocket::from_std(socket.into())?;
-    let id = (std::process::id() as u16).wrapping_add(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).to_be_bytes();
-    let seq = 1u16.to_be_bytes();
-    let mut pkt = vec![request, 0, 0, 0, id[0], id[1], seq[0], seq[1]];
+    socket.bind(&SocketAddr::new(any, 0).into())?;
+    Ok((socket.into(), EchoKind { v6, headed: shared && !v6, shared }))
+}
+
+pub async fn icmp_ping(ip: IpAddr, protect: Option<&Protect>, timeout: Duration) -> io::Result<Duration> {
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+    let (socket, kind) = echo_socket(ip.is_ipv6(), protect)?;
+    socket.connect(SocketAddr::new(ip, 0))?;
+    let sock = tokio::net::UdpSocket::from_std(socket)?;
+    let id = (std::process::id() as u16).wrapping_add(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let mut pkt = vec![0; 8];
     pkt.extend_from_slice(b"rynet-ping-rynet-ping-rynet-ping");
-    if headed {
-        let checksum = icmp_checksum(&pkt);
-        pkt[2..4].copy_from_slice(&checksum.to_be_bytes());
-    }
+    kind.request(id, 1, &mut pkt);
     let start = std::time::Instant::now();
     sock.send(&pkt).await?;
     let mut buf = [0u8; 1500];
     tokio::time::timeout(timeout, async {
         loop {
             let n = sock.recv(&mut buf).await?;
-            let body = if headed {
-                let Some(payload) = ipv4_payload(&buf[..n]) else { continue };
-                payload
-            } else {
-                &buf[..n]
-            };
-            if body.len() >= 8 && body[0] == reply && body[6..8] == seq && (!raw || body[4..6] == id) {
+            if kind.reply(id, &buf[..n]).is_some_and(|at| buf[at - 2..at] == [0, 1]) {
                 return Ok(start.elapsed());
             }
         }
@@ -863,18 +929,24 @@ mod tests {
         let mut a = Answers::default();
         let t = std::time::Instant::now();
         let ip = IpAddr::from([192, 0, 2, 7]);
-        a.put("srv.test", &[ip], t);
+        a.put("srv.test", &[ip], t + SYSTEM_TTL);
         assert_eq!(a.get("srv.test", t + Duration::from_secs(299)), Some(vec![ip]));
         assert_eq!(a.get("srv.test", t + SYSTEM_TTL), None);
         assert_eq!(a.get("other.test", t), None);
-        for i in 0..64 {
-            a.put(&format!("h{i}.test"), &[ip], t);
-        }
-        a.put("late.test", &[ip], t + SYSTEM_TTL);
-        assert_eq!(a.0.len(), 1, "expired answers are pruned once the table fills up");
-        for i in 0..LOOKUPS_MAX * 3 {
-            a.put(&format!("burst{i}.test"), &[ip], t + SYSTEM_TTL);
+        let late = t + SYSTEM_TTL * 2;
+        assert_eq!(a.last_known("srv.test", late), Some(vec![ip]));
+        assert_eq!(a.get("srv.test", late + STALE_TTL / 2), Some(vec![ip]), "no new lookup for a while");
+        assert_eq!(a.get("srv.test", late + STALE_TTL), None);
+        assert_eq!(a.last_known("other.test", late), None);
+        a.expire("srv.test", t);
+        assert_eq!(a.get("srv.test", t), None);
+        assert_eq!(a.last_known("srv.test", late), Some(vec![ip]), "a failed dial keeps the address for later");
+        for i in 0..LOOKUPS_MAX as u32 * 3 {
+            let now = late + Duration::from_secs(1) * i;
+            a.put("srv.test", &[ip], now + SYSTEM_TTL);
+            a.put(&format!("burst{i}.test"), &[ip], now + SYSTEM_TTL);
             assert!(a.0.len() <= LOOKUPS_MAX);
+            assert!(a.get("srv.test", now).is_some(), "names in use stay when the table is full");
         }
     }
 

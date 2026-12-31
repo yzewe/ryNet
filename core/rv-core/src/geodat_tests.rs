@@ -261,3 +261,27 @@ fn names_come_from_the_link() {
     assert!(is_tag(s["id"].as_str().unwrap(), b"s"));
     assert!(is_source("geosite-s12345678-x") && !is_source("geosite-d12345678-x") && !is_source("geosite-s1234-x"));
 }
+
+#[test]
+fn linked_rule_lists_match_names_and_networks() {
+    let d = Dir::new("links");
+    let (mixed, nets) = ("https://lists.test/mixed.txt", "https://lists.test/nets.txt");
+    let save = |url: &str, text: &str| std::fs::write(d.0.join(format!("{}.list", rv_rules::mihomo::rule_set_key(url))), text).unwrap();
+    save(mixed, "telegram.org\n91.108.4.0/22\n");
+    save(nets, "198.51.100.0/24\n");
+    let user_rules = format!("RULE-SET,{mixed},PROXY\nRULE-SET,{nets},REJECT,ipcidr\nRULE-SET,https://lists.test/lost.txt,REJECT");
+    let mut opts = Options { user_rules, ..Default::default() };
+    let geo = apply(&mut opts, &json!([]), &d.0);
+    let to = rv_rules::mihomo::Targets { direct: "direct".into(), reject: "block".into(), proxy: "proxy".into(), known: Vec::new() };
+    let rules = json!({ "rules": rv_rules::mihomo::translate(&opts.user_rules, &to).rules });
+    let router = rv_rules::Router::new(&rules, &geo).unwrap();
+    let went = |name: Option<&str>, ip: Option<&str>| {
+        router.route(&rv_rules::RouteCtx::new(name, ip.map(|x| x.parse().unwrap()), 443, rv_rules::Network::Tcp))
+    };
+    let out = |t: &str| rv_rules::Decision::Outbound(t.into());
+    assert_eq!(went(Some("web.telegram.org"), None), out("proxy"));
+    assert_eq!(went(None, Some("91.108.5.1")), out("proxy"));
+    assert_eq!(went(None, Some("198.51.100.7")), out("block"));
+    assert_eq!(went(Some("example.com"), None), rv_rules::Decision::Default);
+    assert_eq!(went(None, Some("203.0.113.1")), rv_rules::Decision::Default);
+}

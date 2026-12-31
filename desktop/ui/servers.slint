@@ -6,14 +6,16 @@ import { T, Icon, Glyph, Btn, IconBtn, Seg, Chip, ChipBar, Input, Press, Spinner
 import { CellView } from "home.slint";
 import { ListView } from "std-widgets.slint";
 
-component StripView inherits VerticalLayout {
+export component StripView inherits VerticalLayout {
     in property <Strip> s;
+    in property <bool> bare;
     in property <int> cols;
     in property <length> room;
     in property <length> tail;
-    property <length> gap: Theme.fluent ? (root.cols > 1 ? 6px : 0px) : 8px;
+    property <bool> flat: Theme.fluent && root.bare;
+    property <length> gap: root.flat ? 0px : Theme.fluent ? 6px : 8px;
     if root.s.kind == "head": VerticalLayout {
-        padding-left: Theme.fluent ? 14px : 6px;
+        padding-left: root.flat ? 14px : 6px;
         padding-top: Theme.fluent ? 14px : 12px;
         padding-bottom: 8px;
         spacing: 2px;
@@ -21,29 +23,39 @@ component StripView inherits VerticalLayout {
         if root.s.note != "": T { text: root.s.note; font-size: 12px; color: Theme.text3; }
     }
     if root.s.kind == "note": VerticalLayout {
-        padding-left: Theme.fluent ? 14px : 6px;
+        padding-left: root.flat ? 14px : 6px;
         padding-top: 10px;
         padding-bottom: 6px;
         T { text: root.s.note; color: Theme.text2; wrap: word-wrap; overflow: clip; }
     }
     if root.s.kind == "tail": Rectangle { height: root.tail; }
     if root.s.kind == "cells" || root.s.kind == "auto": HorizontalLayout {
-        height: Theme.fluent ? (S.wide-cells ? 56px : 48px) : S.wide-cells ? 66px : 58px;
+        height: Theme.fluent ? (S.wide-cells ? 56px : 48px) + root.gap : S.wide-cells ? 66px : 58px;
         for c in root.s.cells: Rectangle {
             width: (root.room + root.gap) / root.cols;
             if !Theme.fluent && !c.on: Card { x: 0px; y: 0px; width: parent.width - root.gap; height: parent.height - 6px; border-radius: Theme.section; }
+            if Theme.fluent && !root.flat: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width - root.gap;
+                height: parent.height - root.gap;
+                border-radius: Theme.section;
+                background: Theme.dark ? #ffffff0d : #ffffff;
+                border-width: 1px;
+                border-color: c.on ? Theme.accent.with-alpha(Theme.dark ? 0.55 : 0.5) : Theme.dark ? #ffffff17 : #0000001c;
+            }
             CellView {
                 x: 0px;
                 y: 0px;
                 width: parent.width - root.gap;
-                height: parent.height - (Theme.fluent ? 2px : 6px);
+                height: parent.height - (root.flat ? 2px : 6px);
                 border-radius: Theme.section;
                 ring: self.border-radius;
                 c: c;
                 icon: root.s.kind == "auto" ? Icons.autorenew : "";
-                dots: root.s.kind != "auto";
+                dots: root.s.kind != "auto" && !root.bare;
                 clicked => { S.act("srv:pick", c.id); }
-                asked(x, y) => { S.ask("server:" + c.id, self.absolute-position.x + x, self.absolute-position.y + y); }
+                asked(x, y) => { if (!root.bare) { S.ask("server:" + c.id, self.absolute-position.x + x, self.absolute-position.y + y); } }
             }
         }
     }
@@ -138,8 +150,8 @@ export component Servers inherits Rectangle {
     in property <bool> panel;
     in property <bool> compact;
     property <length> pad: root.panel ? 14px : root.compact ? 16px : 24px;
-    property <length> side: Theme.fluent ? root.pad - 6px : root.pad;
-    property <length> span: wheel.width - 2 * root.side + 8px;
+    property <length> side: root.pad;
+    property <length> span: wheel.width - 2 * root.side + (Theme.fluent ? 20px : 8px);
     property <int> cols: S.wide-cells ? max(1, floor(root.span / 428px)) : max(root.span >= 496px ? 2 : 1, floor(root.span / 308px));
     property <int> stamp: S.stamp;
     property <bool> dim;

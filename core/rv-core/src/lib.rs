@@ -62,6 +62,19 @@ pub enum Error {
     Config(String),
 }
 
+impl Error {
+    pub(crate) fn unknown_mask(kind: &str) -> Self {
+        Error::Unsupported(if lang::english() { format!("{kind} masking") } else { format!("маскировка {kind}") })
+    }
+
+    pub(crate) fn reason(self) -> String {
+        match self {
+            Error::Unsupported(m) => m,
+            e => e.to_string(),
+        }
+    }
+}
+
 pub async fn relay<L>(mut local: L, mut remote: BoxStream) -> io::Result<(u64, u64)>
 where
     L: pipe::Local,

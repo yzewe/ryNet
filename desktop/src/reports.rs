@@ -202,7 +202,7 @@ pub fn send(info: Value, proxy: Option<i64>) -> bool {
         let bytes = &all[from.max(all.len().saturating_sub(MAX_BYTES))..];
         let info = serde_json::to_vec_pretty(&info).unwrap_or_default();
         let body = zip(&[("core.log", bytes), ("info.json", &info)]);
-        let version = format!("desktop {} ({})", platform::VERSION, if cfg!(windows) { "windows" } else { "linux" });
+        let version = format!("desktop {} ({})", platform::VERSION, std::env::consts::OS);
         let headers = [("Content-Type", "application/zip"), ("X-Rynet-Install", &s.install), ("X-Rynet-Version", &version)];
         match net::through_vpn(proxy, |p| net::post(&format!("{API}/v1/reports"), &headers, &body, 60, p)) {
             Some(201) => {

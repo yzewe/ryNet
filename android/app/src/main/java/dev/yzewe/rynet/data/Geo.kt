@@ -25,15 +25,17 @@ object Geo {
         return out.filterTo(LinkedHashSet()) { it != ("geoip" to "private") && !OWN.containsMatchIn(it.second) }
     }
 
-    fun update(ctx: Context, texts: Sequence<String> = emptySequence()) {
+    fun update(ctx: Context, texts: Sequence<String> = emptySequence()): Boolean {
         val settings = Settings.load(ctx)
+        var arrived = false
         for ((kind, name) in referenced(texts + GeoDat.rules(ctx, settings)).take(MAX_REFS)) {
-            if (!fresh(ctx, "$kind-$name")) runCatching { fetch(ctx, "$BASE/$kind/$name.list", "$kind-$name") }
+            if (!fresh(ctx, "$kind-$name")) runCatching { arrived = fetch(ctx, "$BASE/$kind/$name.list", "$kind-$name") || arrived }
         }
         for (url in settings.ruleSetUrls()) {
-            runCatching { fetch(ctx, url, ruleSetKey(url)) }
+            runCatching { arrived = fetch(ctx, url, ruleSetKey(url)) || arrived }
         }
         GeoDat.refresh(ctx, settings.geoSources)
+        return arrived
     }
 
     internal const val FRESH_MS = 12 * 3_600_000L
@@ -44,8 +46,9 @@ object Geo {
 
     fun ruleSetKey(url: String): String = "ruleset-" + digest(url, 8)
 
-    private fun fetch(ctx: Context, url: String, name: String) {
+    private fun fetch(ctx: Context, url: String, name: String): Boolean {
         val file = File(dir(ctx), "$name.list")
+        val had = file.length() > 0
         val etagFile = File(dir(ctx), "$name.etag")
         val conn = openHttp(URL(url), 15_000, 30_000)
         if (file.exists() && etagFile.exists()) conn.setRequestProperty("If-None-Match", etagFile.readText())
@@ -65,5 +68,6 @@ object Geo {
         } finally {
             conn.disconnect()
         }
+        return !had && file.length() > 0
     }
 }

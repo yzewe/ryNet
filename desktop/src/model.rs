@@ -218,7 +218,7 @@ settings! {
     chain: flag "chain" = false;
     chain_sub: str "chainSub" = String::new();
     chain_profile: str "chainProfile" = String::new();
-    conn_mode: key "connMode" = if cfg!(target_os = "macos") { "proxy" } else { "tun" }.to_string(), ["tun", "proxy"];
+    conn_mode: key "connMode" = "tun".to_string(), ["tun", "proxy"];
     port: int "port" = 10808;
     system_proxy: flag "systemProxy" = true;
     home_bg: key "homeBg" = "dots".to_string(), HOME_BGS;
@@ -352,6 +352,11 @@ impl Settings {
 
     pub fn all_rules(&self) -> String {
         rules::mihomo(&self.routes.iter().filter(|r| r.enabled).collect::<Vec<_>>())
+    }
+
+    pub fn has_lists(&self) -> bool {
+        !self.geo_sources.is_empty()
+            || self.all_rules().lines().any(|l| l.trim_start_matches(['-', ' ']).to_ascii_uppercase().starts_with("RULE-SET"))
     }
 
     pub fn forget_sub(&mut self, id: &str) {

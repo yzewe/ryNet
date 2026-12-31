@@ -264,6 +264,39 @@ pub fn sky(f: &Field, shown: f32, wave: f32) -> Image {
     dots_image(&dots(f, shown, wave))
 }
 
+#[cfg(any(test, target_os = "macos"))]
+pub fn paint(f: &Field, shown: f32, wave: f32, wide: usize, out: &mut [u8]) {
+    let high = out.len() / 4 / wide;
+    for d in dots(f, shown, wave) {
+        let outer = d.r + 0.5;
+        let span = |c: f32, most: usize| (c - outer).max(0.0) as usize..((c + outer).ceil().max(0.0) as usize).min(most);
+        for y in span(d.y, high) {
+            for x in span(d.x, wide) {
+                let (dx, dy) = (x as f32 + 0.5 - d.x, y as f32 + 0.5 - d.y);
+                let part = (outer - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+                if part == 0.0 {
+                    continue;
+                }
+                let rest = 1.0 - part * d.ink[3] as f32 / 255.0;
+                let under = &mut out[(y * wide + x) * 4..][..4];
+                for (to, ink) in under.iter_mut().zip(d.ink) {
+                    *to = (ink as f32 * part + *to as f32 * rest + 0.5) as u8;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(any(test, target_os = "macos"))]
+pub fn mist(f: &Field, wide: usize, out: &mut [u8]) {
+    let glow = glow(f, f.w * 0.45);
+    for (i, to) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let Some((ink, sum)) = glow.at((i % wide) as f32 / f.scale, (i / wide) as f32 / f.scale) else { continue };
+        let a = if f.dark { 0.3 } else { 0.42 } * sum.min(1.0);
+        *to = [ink[0], ink[1], ink[2], 255.0].map(|c| (c * a + 0.5) as u8);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,6 +337,16 @@ mod tests {
         assert_eq!(lit(0.0, 280.0), 0);
         assert!(lit(385.0, 210.0) > 60);
         assert!(dots(&f, 0.1, 0.0).len() < all.len());
+        let alpha =
+            |all: &[u8], x: usize, y: usize| (y..y + 7).flat_map(|y| (x..x + 7).map(move |x| (y * 700 + x) * 4 + 3)).map(|i| all[i]).max();
+        let mut out = vec![0; 700 * 700 * 4];
+        paint(&f, 1.0, 0.0, 700, &mut out);
+        assert_eq!(alpha(&out, 0, 280), Some(0));
+        assert!(alpha(&out, 385, 210) > Some(60));
+        out.fill(0);
+        mist(&f, 700, &mut out);
+        assert_eq!(alpha(&out, 0, 280), Some(0));
+        assert!(alpha(&out, 385, 210) > Some(30));
         assert_eq!(hsv(0.0, 1.0, 1.0), [255.0, 0.0, 0.0]);
         assert_eq!(hue_sat([0, 255, 0]), (1.0 / 3.0, 1.0));
     }

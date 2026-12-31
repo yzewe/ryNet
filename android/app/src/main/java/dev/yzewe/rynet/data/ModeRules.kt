@@ -77,7 +77,8 @@ object ModeRules {
             if (text.startsWith("[")) JSONArray(text).objects() else listOf(JSONObject(text))
         }.getOrNull() ?: return null
         fun rulesOf(c: JSONObject) = c.optJSONObject("routing")?.optJSONArray("rules")?.takeIf { it.length() > 0 }
-        val config = (if (remarks == null) configs.firstOrNull() else configs.firstOrNull { it.optString("remarks") == remarks }) ?: return null
+        val name = remarks?.let { Profile.parentOf(it) ?: it }
+        val config = (if (name == null) configs.firstOrNull() else configs.firstOrNull { it.optString("remarks") == name }) ?: return null
         val rules = rulesOf(config) ?: return null
         val kinds = HashMap<String, String>()
         config.optJSONArray("outbounds").objects().forEach { kinds[it.optString("tag")] = it.optString("protocol") }

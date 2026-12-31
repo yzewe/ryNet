@@ -26,7 +26,7 @@ DisableProgramGroupPage=yes
 DisableDirPage=auto
 DisableReadyPage=yes
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=commandline
 ChangesAssociations=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -43,7 +43,7 @@ WizardImageFile=wizard-100.bmp,wizard-125.bmp,wizard-150.bmp,wizard-175.bmp,wiza
 WizardSmallImageFile=small-100.bmp,small-125.bmp,small-150.bmp,small-175.bmp,small-200.bmp,small-250.bmp
 CloseApplications=force
 RestartApplications=no
-ShowLanguageDialog=auto
+ShowLanguageDialog=no
 LanguageDetectionMethod=uilanguage
 #ifdef Sign
 SignTool=sign
@@ -51,8 +51,8 @@ SignedUninstaller=yes
 #endif
 
 [Languages]
-Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
 ru.RemoveData=Удалить и настройки ryNet (подписки, журналы)?
@@ -84,6 +84,7 @@ Type: files; Name: "{app}\libstdc++-6.dll"
 Type: files; Name: "{app}\libwinpthread-1.dll"
 
 [Files]
+Source: "{#Src}\rynet.exe"; Flags: dontcopy
 Source: "{#Src}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -108,11 +109,54 @@ Filename: "{app}\rynet.exe"; Description: "{cm:LaunchProgram,ryNet}"; Flags: now
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+var
+  Told: Integer;
+
+function Notes(): String;
+begin
+  Result := ExpandConstant('{param:NOTES|}');
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Code: Integer;
+  Window, Said: String;
+  Lines: TArrayOfString;
+begin
+  Result := True;
+  Told := -1;
+  if WizardSilent() then Exit;
+  Window := ExpandConstant('{tmp}\ryNet-window.exe');
+  Said := ExpandConstant('{tmp}\notes.txt');
+  try
+    ExtractTemporaryFile('rynet.exe');
+    if not RenameFile(ExpandConstant('{tmp}\rynet.exe'), Window) then Exit;
+  except
+    Exit;
+  end;
+  if not Exec(Window, '--setup "' + ExpandConstant('{srcexe}') + '" "' + Said + '"', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then Exit;
+  Result := (Code <> 0) and (Code <> 1);
+  if (Code = 0) and LoadStringsFromFile(Said, Lines) and (GetArrayLength(Lines) > 1) then
+    ExecAsOriginalUser(Lines[1], '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Part: Integer;
+begin
+  if (Notes() = '') or (MaxProgress <= 0) then Exit;
+  Part := Round(CurProgress * 100.0 / MaxProgress);
+  if Part = Told then Exit;
+  Told := Part;
+  SaveStringToFile(Notes(), IntToStr(Part), False);
+end;
+
 procedure StopRyNet();
 var
   Code: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM rynet.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM rynet.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /FI "SESSION ne 0" /IM rynet-core.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(1500);
 end;
 
@@ -184,9 +228,14 @@ begin
   if (CurStep = ssPostInstall) and RegValueExists(HKCU, Key, 'ryNet') then
     RegWriteStringValue(HKCU, Key, 'ryNet', '"' + ExpandConstant('{app}\rynet.exe') + '" --autostart');
 #ifdef Service
-  if (CurStep = ssPostInstall) and ((not WizardSilent) or HasService()) then
+  if (CurStep = ssPostInstall) and ((not WizardSilent) or HasService() or (Notes() <> '')) then
+  begin
+    if Notes() <> '' then SaveStringToFile(Notes(), '100', False);
     RunCore('--install');
+  end;
 #endif
+  if (CurStep = ssPostInstall) and (Notes() <> '') then
+    SaveStringToFile(Notes(), '100' + #13#10 + ExpandConstant('{app}\rynet.exe') + #13#10, False);
 end;
 
 #ifdef Service

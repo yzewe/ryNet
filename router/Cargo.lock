@@ -1245,6 +1245,7 @@ dependencies = [
  "ring",
  "rv-net",
  "rv-stats",
+ "rv-tls",
  "serde_json",
  "tokio",
  "tracing",

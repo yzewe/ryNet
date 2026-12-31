@@ -25,10 +25,12 @@ fn state(v: &Value) -> State {
 fn tell(e: Event) {
     emit(match e {
         Event::Ready(ok) => json!({"ev": "ready", "ok": ok}),
-        Event::Open => json!({"ev": "open"}),
+        Event::Open | Event::Peek(..) => json!({"ev": "open"}),
         Event::Toggle => json!({"ev": "toggle"}),
         Event::Quit => json!({"ev": "quit"}),
         Event::Server(name) => json!({"ev": "server", "name": name}),
+        Event::Link(url) => json!({"ev": "link", "url": url}),
+        Event::File(path) => json!({"ev": "file", "path": path}),
     });
 }
 

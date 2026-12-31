@@ -34,7 +34,10 @@ class SettingsActivity : ComponentActivity() {
         settings = Settings.load(this)
         val route = intent.getStringExtra(EXTRA_ROUTE) ?: ROOT
         setContent {
-            AppFrame(settings) { if (isWide()) Wide(route) else Route(route) }
+            AppFrame(settings) {
+                if (isWide()) Wide(route) else Route(route)
+                if (route == page(SettingsPage.App)) intent.data?.let { RestoreFile(it, ::change) }
+            }
         }
     }
 
@@ -227,6 +230,9 @@ class SettingsActivity : ComponentActivity() {
 
         fun installPlugin(ctx: Context, file: android.net.Uri): Intent =
             intent(ctx, PLUGINS).setData(file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+        fun restore(ctx: Context, file: android.net.Uri): Intent =
+            intent(ctx, page(SettingsPage.App)).setData(file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
         fun importRoute(ctx: Context, link: String): Intent = intent(ctx, ROUTES).putExtra(EXTRA_ROUTE_LINK, link)
     }

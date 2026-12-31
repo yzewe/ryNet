@@ -135,7 +135,9 @@ pub fn update_provider(cache: &Path, kind: &str, p: &plan::Provider, via: Option
     let (d, c) = plan::parse_provider(p, &got.body)?;
     let names = d.lines().count();
     anyhow::ensure!(
-        names > 0 || !c.is_empty() || (p.behavior == "classical" && got.body.windows(8).any(|w| w == b"payload:")),
+        names > 0
+            || !c.is_empty()
+            || (matches!(p.behavior.as_str(), "classical" | "auto") && got.body.windows(8).any(|w| w == b"payload:")),
         "empty list"
     );
     if names == 0 && c.is_empty() {

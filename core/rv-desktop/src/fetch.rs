@@ -538,26 +538,44 @@ fn subscription_dat(dir: &Path, w: &geodat::Want) -> Result<usize, String> {
     r
 }
 
-pub fn update_rules(req: &Value) {
+pub fn update_rules(req: &Value) -> bool {
     let dir = store::geo_dir();
     for src in req["geo"].as_array().into_iter().flatten().filter(|s| s["url"].as_str().is_some_and(|u| !u.is_empty())) {
         if let Err(e) = source(src, false) {
             tracing::warn!("geo source {}: {e}", src["name"]);
         }
     }
-    update_geo(&geodat::Own::new(&dir, &req["geo"]).rules(req["text"].as_str().unwrap_or_default()));
+    update_geo(&geodat::Own::new(&dir, &req["geo"]).rules(req["text"].as_str().unwrap_or_default()))
 }
 
-pub fn update_geo(text: &str) {
+pub fn lacks_list(rules: &str) -> bool {
+    let dir = store::geo_dir();
+    geodat::rule_sets(rules).iter().any(|s| !dir.join(format!("{}.list", s.key)).exists())
+}
+
+fn download_list(url: &str, path: &Path) -> Result<bool, u16> {
+    let mut resp = through_vpn(|proxy| geo_agent(proxy).get(url).call()).map_err(|_| 0u16)?;
+    if resp.status().as_u16() != 200 {
+        return Err(resp.status().as_u16());
+    }
+    let mut body = String::new();
+    let whole = resp.body_mut().as_reader().take(64 << 20).read_to_string(&mut body).is_ok();
+    let tmp = path.with_extension("tmp");
+    Ok(whole && !body.trim().is_empty() && std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, path).is_ok())
+}
+
+pub fn update_geo(text: &str) -> bool {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = store::geo_dir();
+    let mut arrived = false;
     for w in geodat::wants(text, &dir) {
         match subscription_dat(&dir, &w).or_else(|_| subscription_dat(&dir, &w)) {
             Ok(n) => tracing::info!("geo {} from subscription: {n} of {} lists", w.kind, w.names.len()),
             Err(e) => tracing::warn!("geo {} from subscription: {e}", w.kind),
         }
     }
+    let asked = geodat::refs(text);
     for (kind, name) in referenced(text) {
         let path = dir.join(format!("{kind}-{name}.list"));
         if fresh(&path, HALF_DAY) {
@@ -567,24 +585,36 @@ pub fn update_geo(text: &str) {
             format!("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/{kind}/{name}.list"),
             format!("https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/{kind}/{name}.list"),
         ];
+        let new = !path.exists() && asked.iter().any(|(k, n)| (*k, n) == (kind, &name));
         for url in &urls {
-            let Ok(mut resp) = through_vpn(|proxy| geo_agent(proxy).get(url).call()) else { continue };
-            if resp.status().as_u16() == 404 {
-                break;
-            }
-            if resp.status().as_u16() != 200 {
-                continue;
-            }
-            let mut body = String::new();
-            if resp.body_mut().as_reader().take(64 << 20).read_to_string(&mut body).is_ok() && !body.trim().is_empty() {
-                let tmp = path.with_extension("tmp");
-                if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
+            match download_list(url, &path) {
+                Ok(true) => {
                     tracing::info!("geo {kind}:{name} updated");
+                    arrived |= new;
                     break;
                 }
+                Err(404) => break,
+                _ => {}
             }
         }
     }
+    for set in geodat::rule_sets(text) {
+        let path = dir.join(format!("{}.list", set.key));
+        if fresh(&path, HALF_DAY) {
+            continue;
+        }
+        let had = path.exists();
+        match download_list(&set.url, &path) {
+            Ok(true) => {
+                tracing::info!("rule list {} updated", set.url);
+                arrived |= !had;
+            }
+            Ok(false) => tracing::warn!("rule list {}: empty or unreadable", set.url),
+            Err(0) => tracing::warn!("rule list {}: no answer", set.url),
+            Err(code) => tracing::warn!("rule list {}: the server returned code {code}", set.url),
+        }
+    }
+    arrived
 }
 
 pub fn smart_lists(arg: &Value) -> Value {

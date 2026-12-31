@@ -33,6 +33,12 @@ fn place(app: &App, split: bool) -> String {
     if name.chars().count() > 24 { left(&name, 23) + "…" } else { name }
 }
 
+pub fn named(app: &App) -> bool {
+    let local = app.phase == Phase::On && app.settings.conn_mode == "proxy" && !app.settings.system_proxy;
+    let paused = app.phase == Phase::Off && app.pause.on;
+    app.status() != 3 && !local && !paused
+}
+
 pub fn port_busy(message: &str) -> bool {
     let low = message.trim().to_lowercase();
     (low.starts_with("порт ") && low.ends_with(" занят"))
@@ -209,50 +215,78 @@ fn chain(app: &App) -> C {
     }
 }
 
-pub fn fill(app: &App, ui: &mut Ui, s: &S) {
+pub struct Shot {
+    pub status: i32,
+    pub down: bool,
+    pub title: String,
+    pub place: String,
+    pub why: Option<String>,
+    pub details: String,
+    pub port_busy: bool,
+    pub alert: String,
+    pub card: C,
+    pub chain: C,
+}
+
+pub fn shot(app: &App, ui: &Ui, split: bool) -> Shot {
     let status = app.status();
-    s.set_status(status);
-    s.set_blocked(app.blocked);
-    s.set_down(status == 2 && app.server_down);
-    let title = match status {
-        2 if !app.server_down => t("Подключено", "Connected"),
-        _ => app.status_title(),
+    let down = status == 2 && app.server_down;
+    let mut out = Shot {
+        status,
+        down,
+        title: if status == 2 && !down { t("Подключено", "Connected") } else { app.status_title() },
+        place: String::new(),
+        why: (status == 1).then(|| app.retry_text()),
+        details: String::new(),
+        port_busy: false,
+        alert: if app.lists.missing {
+            t(
+                "Списки российских сайтов не загружены\u{a0}— пока они идут через VPN",
+                "Russian site lists aren't loaded — those sites go through the VPN for now",
+            )
+        } else {
+            Some(app.expiry_alert()).filter(|a| *a != ui.alert_hidden).unwrap_or_default()
+        },
+        card: card(app),
+        chain: if app.settings.chain { chain(app) } else { C::default() },
     };
-    s.set_title(title.into());
     if status == 3 {
         let r = reason(&app.failure);
         let closed = || t("VPN не подключён — трафик закрыт", "VPN not connected — traffic blocked");
-        s.set_place(r.title.into());
-        s.set_why(if app.blocked { closed() } else { r.hint }.into());
-        s.set_details(r.details.into());
-        s.set_port_busy(!app.blocked && port_busy(&app.failure));
+        out.port_busy = !app.blocked && port_busy(&app.failure);
+        (out.place, out.why, out.details) = (r.title, Some(if app.blocked { closed() } else { r.hint }), r.details);
     } else {
-        s.set_place(place(app, ui.split).into());
+        out.place = place(app, split);
     }
-    if status == 1 {
-        s.set_why(app.retry_text().into());
+    out
+}
+
+pub fn fill(app: &App, ui: &mut Ui, s: &S) {
+    let x = shot(app, ui, ui.split);
+    s.set_status(x.status);
+    s.set_blocked(app.blocked);
+    s.set_down(x.down);
+    s.set_title(x.title.into());
+    s.set_place(x.place.into());
+    if let Some(why) = x.why {
+        s.set_why(why.into());
+    }
+    if x.status == 3 {
+        s.set_details(x.details.into());
+        s.set_port_busy(x.port_busy);
     }
     s.set_exit_ip(app.exit_ip.as_str().into());
     s.set_exit_known(!app.exit_flag.is_empty());
     s.set_exit_flag(ui.pic(&app.exit_flag));
     s.set_mode((app.settings.conn_mode == "proxy") as i32);
-    let lost = app.lists.missing;
-    let alert = if lost {
-        t(
-            "Списки российских сайтов не загружены\u{a0}— пока они идут через VPN",
-            "Russian site lists aren't loaded — those sites go through the VPN for now",
-        )
-    } else {
-        Some(app.expiry_alert()).filter(|a| *a != ui.alert_hidden).unwrap_or_default()
-    };
-    s.set_alert(alert.into());
-    s.set_alert_lists(lost);
+    s.set_alert(x.alert.into());
+    s.set_alert_lists(app.lists.missing);
     s.set_alert_busy(app.lists.busy);
     let set = &app.settings;
     s.set_card_used(set.chain || set.auto_select);
-    s.set_card(ui.cell(&card(app)));
+    s.set_card(ui.cell(&x.card));
     s.set_chain(set.chain);
-    s.set_chain_cell(ui.cell(&if set.chain { chain(app) } else { C::default() }));
+    s.set_chain_cell(ui.cell(&x.chain));
 }
 
 #[cfg(test)]

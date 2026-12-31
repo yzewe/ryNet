@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -559,11 +560,16 @@ private fun SearchBar(
             val width = (48.dp + (full - 48.dp) * k).coerceIn(minOf(48.dp, full), full.coerceAtLeast(0.dp))
             val bg = c.card
             if (fx < 1f) {
+                var fits by remember { mutableStateOf(true) }
                 Text(
                     stringResource(R.string.servers_title),
                     style = PageType.bar,
                     color = c.onSurface,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = if (pane) 8.dp else 6.dp, end = 56.dp).graphicsLayer { alpha = (1f - fx) * if (pane) 1f else folded() }
+                    maxLines = 1,
+                    softWrap = false,
+                    autoSize = TextAutoSize.StepBased(with(LocalDensity.current) { 18.dp.toSp() }, PageType.bar.fontSize, 0.5.sp),
+                    onTextLayout = { fits = !it.hasVisualOverflow },
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = if (pane) 8.dp else 6.dp, end = 56.dp).graphicsLayer { alpha = if (!fits) 0f else (1f - fx) * if (pane) 1f else folded() }
                 )
             }
             Row(

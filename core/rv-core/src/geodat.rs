@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use crate::engine::{Options, RoutingMode, covers, smart_rules_json};
 use crate::geo::{self, GeoData};
 use crate::lang::t;
-use rv_rules::{PRIVATE_NETS, SiteBuilder};
+pub use rv_rules::mihomo::rule_sets;
+use rv_rules::{PRIVATE_NETS, SiteBuilder, mihomo::parse_rule_set};
 
 pub const MAX_DAT: u64 = 256 << 20;
 const KINDS: [(&str, &str); 2] = [("geosite", "geositeurl"), ("geoip", "geoipurl")];
@@ -345,7 +346,28 @@ pub fn apply(opts: &mut Options, sources: &Value, dir: &Path) -> GeoData {
         own.load(&mut geo, &smart_rules_json().to_string());
     }
     opts.sub_routing = opts.sub_routing.take().map(|r| localize_json(&r, dir));
+    load_rule_sets(&mut geo, &opts.user_rules, dir);
     geo
+}
+
+fn load_rule_sets(geo: &mut GeoData, rules: &str, dir: &Path) {
+    for set in rule_sets(rules) {
+        let text = match std::fs::read_to_string(dir.join(format!("{}.list", set.key))) {
+            Ok(text) => text,
+            Err(e) => {
+                tracing::warn!("rule list {}: {e}", set.url);
+                continue;
+            }
+        };
+        let (names, nets) = parse_rule_set(&text, set.behavior.as_deref());
+        let mut site = SiteBuilder::new(&set.key);
+        names.iter().for_each(|n| site.push(n, geo));
+        match geo.add_site(&set.key, site) {
+            Ok(()) => tracing::info!("rule list {}: {} names, {} networks", set.url, names.len(), nets.len()),
+            Err(e) => tracing::warn!("rule list {}: {e}", set.url),
+        }
+        geo.geoip.insert(set.key, nets);
+    }
 }
 
 fn index(dir: &Path, tag: &str) -> Option<(&'static str, Vec<Entry>)> {

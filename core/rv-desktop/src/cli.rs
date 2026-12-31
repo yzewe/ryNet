@@ -1251,9 +1251,10 @@ fn connect_cmd(st: &mut State, args: &[String]) -> Result<i32, String> {
         let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
         tracing_subscriber::fmt().with_writer(Mutex::new(logfile::LogFile::new(f, path))).with_ansi(false).with_env_filter(filter).init();
     }
-    if saved.geo_pending.contains(&id) {
+    let rules = st.settings.rules();
+    if saved.geo_pending.contains(&id) || fetch::lacks_list(&rules) {
         println!("{}", t("Загружаю списки для маршрутов…", "Downloading routing lists…"));
-        fetch::update_geo(&format!("{text}\n{}", sub.routing.clone().unwrap_or_default()));
+        fetch::update_geo(&format!("{text}\n{}\n{rules}", sub.routing.clone().unwrap_or_default()));
         saved.geo_pending.retain(|g| *g != id);
         saved.save();
     }
@@ -1893,6 +1894,8 @@ fn run(args: &[String]) -> Result<i32, String> {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    rv_mac::enter();
     rv_desktop::set_emit(emit);
     #[cfg(unix)]
     unsafe {

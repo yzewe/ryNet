@@ -176,7 +176,7 @@ impl Dialer {
                     });
                 }
                 rv_config::TcpMask::Other(kind) => {
-                    return Err(Error::Unsupported(format!("finalmask tcp {kind}")));
+                    return Err(Error::unknown_mask(kind));
                 }
             }
         }

@@ -42,14 +42,9 @@ fn versions() -> &'static Versions {
 }
 
 fn versions_at(today: i64) -> Versions {
-    let chrome = {
-        let diff = days_since(today, 2026, 1, 13) - 35 - (rand_f64().powi(2) * 105.0).floor() as i64;
-        144 + diff.div_euclid(35)
-    };
-    let firefox = {
-        let diff = days_since(today, 2024, 7, 29) - 25 - (rand_f64().powi(2) * 50.0).floor() as i64;
-        128 + diff.div_euclid(30)
-    };
+    let two_weeks = |version, days: i64| version + (days - 7 - (rand_f64().powi(2) * 42.0) as i64).max(0) / 16;
+    let chrome = two_weeks(153, days_since(today, 2026, 9, 8));
+    let firefox = two_weeks(155, days_since(today, 2026, 9, 1));
     let curl = {
         let diff = days_since(today, 2023, 3, 20) - 60 - (rand_f64().powi(2) * 165.0).floor() as i64;
         format!("8.{}.0", diff.div_euclid(57))
@@ -166,7 +161,7 @@ pub fn apply_defaults(h: &mut Headers, variant: Variant) {
             set(h, "Sec-CH-UA-Mobile", "?0");
             set(h, "Sec-CH-UA-Platform", "\"Windows\"");
             set(h, "DNT", "1");
-            let ua = if fork == "edge" { format!("{}Edg/{v}.0.0.0", chrome_ua()) } else { chrome_ua() };
+            let ua = if fork == "edge" { format!("{} Edg/{v}.0.0.0", chrome_ua()) } else { chrome_ua() };
             set(h, "User-Agent", &ua);
             set(h, "Accept-Language", "en-US,en;q=0.9");
         }
@@ -247,6 +242,33 @@ pub fn apply_defaults(h: &mut Headers, variant: Variant) {
     }
 }
 
+pub fn random_text(n: usize, alphabet: &[u8]) -> String {
+    let rng = SystemRandom::new();
+    let mut out = String::with_capacity(n);
+    if alphabet.is_empty() || alphabet.len() > 256 {
+        return out;
+    }
+    let limit = 256 - 256 % alphabet.len();
+    let mut b = vec![0u8; n + n / 4 + 16];
+    while out.len() < n {
+        if rng.fill(&mut b).is_err() {
+            break;
+        }
+        for &x in b.iter().filter(|&&x| (x as usize) < limit).take(n - out.len()) {
+            out.push(alphabet[x as usize % alphabet.len()] as char);
+        }
+    }
+    out
+}
+
+pub fn doh_headers() -> Headers {
+    let mut h = vec![("Accept".into(), "application/dns-message".into()), ("Content-Type".into(), "application/dns-message".into())];
+    apply_defaults(&mut h, Variant::Fetch);
+    let len = (100.0 + (rand_f64() * 900.0).floor()) * 1.2493702770780857;
+    set(&mut h, "X-Padding", &random_text(len as usize, b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"));
+    h
+}
+
 pub fn http1_request(method: &str, path: &str, host: &str, headers: &Headers) -> Vec<u8> {
     let mut out = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\n");
     if let Some(ua) = get(headers, "User-Agent").filter(|u| !u.is_empty()) {
@@ -277,13 +299,18 @@ mod tests {
         assert!(get(&h, "User-Agent").unwrap().contains("Chrome/"));
         assert_eq!(get(&h, "Sec-Fetch-Mode"), Some("websocket"));
         assert_eq!(get(&h, "Sec-Fetch-Dest"), Some("empty"));
-        let v = chrome_version();
-        assert!((145..=160).contains(&v), "chrome {v}");
         let req = String::from_utf8(http1_request("GET", "/p", "h", &h)).unwrap();
         let lines: Vec<&str> = req.lines().collect();
         assert_eq!(lines[1], "Host: h");
         assert!(lines[2].starts_with("User-Agent: "));
         assert!(lines[3].starts_with("Accept: "));
+    }
+
+    #[test]
+    fn edge_names_itself_after_a_space() {
+        let mut h = vec![("User-Agent".into(), "edge".into())];
+        apply_defaults(&mut h, Variant::Ws);
+        assert!(get(&h, "User-Agent").unwrap().contains(" Safari/537.36 Edg/"));
     }
 
     #[test]
@@ -305,8 +332,19 @@ mod tests {
     fn a_clock_before_the_release_gives_no_impossible_browser() {
         for today in [0, RELEASED, RELEASED + 400] {
             let v = versions_at(today.max(RELEASED));
-            assert!(v.chrome >= 144 && v.firefox >= 150, "{} {}", v.chrome, v.firefox);
+            let later = (today - RELEASED).max(0) / 16;
+            assert!((156 + later..=159 + later).contains(&v.chrome), "chrome {}", v.chrome);
+            assert!((159 + later..=161 + later).contains(&v.firefox), "firefox {}", v.firefox);
             assert!(!v.curl.contains('-') && !v.safari.contains('-'), "{} {}", v.curl, v.safari);
         }
+    }
+
+    #[test]
+    fn random_text_terminates_for_power_of_two_alphabets() {
+        for len in [1usize, 2, 16, 64, 62, 256] {
+            let alphabet: Vec<u8> = (0..len).map(|i| b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_"[i % 64]).collect();
+            assert_eq!(random_text(40, &alphabet).len(), 40, "alphabet of {len}");
+        }
+        assert_eq!(random_text(8, b""), "");
     }
 }

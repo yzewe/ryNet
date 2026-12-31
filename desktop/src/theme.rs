@@ -87,6 +87,39 @@ pub fn fluent() -> bool {
     FLUENT.load(Relaxed)
 }
 
+#[cfg(target_os = "macos")]
+static NATIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static BROKEN: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "macos")]
+pub fn native() -> bool {
+    NATIVE.load(Relaxed)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn native() -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+pub fn plain() {
+    NATIVE.store(false, Relaxed);
+    BROKEN.store(true, Relaxed);
+}
+
+#[cfg(target_os = "macos")]
+pub fn restyle(s: &Settings) -> bool {
+    let on = std::env::var("RYNET_LOOK").as_deref() != Ok("own") && s.style == "windows" && styled();
+    NATIVE.swap(on, Relaxed) != on
+}
+
+#[cfg(target_os = "macos")]
+pub fn styled() -> bool {
+    !BROKEN.load(Relaxed) && crate::native::available()
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn restyle(s: &Settings) -> bool {
     let on = match std::env::var("RYNET_LOOK").as_deref() {
         Ok("fluent") => true,
@@ -97,6 +130,7 @@ pub fn restyle(s: &Settings) -> bool {
     FLUENT.swap(on, Relaxed) != on
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn styled() -> bool {
     cfg!(windows) || std::env::var("RYNET_LOOK").as_deref() == Ok("windows")
 }
@@ -240,8 +274,18 @@ pub fn system() -> System {
 
 #[cfg(target_os = "macos")]
 pub fn system() -> System {
-    let dark = platform::out("defaults", &["read", "-g", "AppleInterfaceStyle"]).is_some_and(|s| s.contains("Dark"));
-    System { dark, ..Default::default() }
+    let read = |key: &str| platform::out("defaults", &["read", "-g", key]).unwrap_or_default();
+    let seed = match read("AppleAccentColor").trim() {
+        "-1" => 0x8e8e93,
+        "0" => 0xff5257,
+        "1" => 0xf7821b,
+        "2" => 0xffc600,
+        "3" => 0x62ba46,
+        "5" => 0xa550a7,
+        "6" => 0xf74f9e,
+        _ => 0x007aff,
+    };
+    System { dark: read("AppleInterfaceStyle").contains("Dark"), seed: Some(seed), shades: None }
 }
 
 #[cfg(target_os = "linux")]

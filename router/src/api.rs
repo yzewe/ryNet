@@ -277,6 +277,25 @@ async fn redirect(s: &mut Client, to: &str) {
     s.send(&format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n"), &[]).await;
 }
 
+fn goes(cond: &Value, geo: &rv_rules::GeoData, host: &str) -> bool {
+    let mut rule = json!({"type": "field", "outboundTag": "hit"});
+    for (k, v) in cond.as_object().into_iter().flatten() {
+        rule[k] = v.clone();
+    }
+    let ip = host.parse().ok();
+    let ctx = rv_rules::RouteCtx::new(ip.is_none().then_some(host), ip, 443, rv_rules::Network::Tcp);
+    rv_rules::Router::new(&json!({"rules": [rule]}), geo).is_ok_and(|r| r.route(&ctx) != rv_rules::Decision::Default)
+}
+
+fn in_list(geo: &rv_rules::GeoData, name: &str, host: &str) -> bool {
+    let key = rv_rules::mihomo::rule_set_key(&format!("rynet-provider://{name}"));
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        geo.geoip.contains_key(&key) && goes(&json!({"ip": [format!("geoip:{key}")]}), geo, host)
+    } else {
+        geo.has_site(&key) && goes(&json!({"domain": [format!("geosite:{key}")]}), geo, host)
+    }
+}
+
 fn matched_rule(
     l: &crate::control::Loaded,
     host: &str,
@@ -292,7 +311,7 @@ fn matched_rule(
     };
     for rule in &l.cfg.rules {
         let p: Vec<&str> = rule.split(',').map(str::trim).collect();
-        let (Some(t), Some(target)) = (p.first(), p.last()) else { continue };
+        let (Some(t), Some(target)) = (p.first(), p.iter().rfind(|x| !x.eq_ignore_ascii_case("no-resolve"))) else { continue };
         let arg = p.get(1).copied().unwrap_or("").to_ascii_lowercase();
         let hit = match t.to_ascii_uppercase().as_str() {
             "DOMAIN" => !is_ip && host == arg,
@@ -300,11 +319,12 @@ fn matched_rule(
             "DOMAIN-KEYWORD" => !is_ip && host.contains(&arg),
             "MATCH" | "FINAL" => same(target),
             "RULE-SET" => {
-                let ip_list = l.cfg.providers.iter().any(|pr| pr.name.eq_ignore_ascii_case(&arg) && pr.behavior == "ipcidr");
-                ip_list == is_ip && same(target)
+                let list = l.cfg.providers.iter().find(|p| p.name.eq_ignore_ascii_case(&arg));
+                same(target) && list.is_some_and(|p| in_list(&l.config.geo, &p.name, host))
             }
             "GEOSITE" => !is_ip && same(target),
-            "GEOIP" | "IP-CIDR" | "IP-CIDR6" => is_ip && same(target),
+            "IP-CIDR" | "IP-CIDR6" => is_ip && same(target) && goes(&json!({"ip": [arg]}), &l.config.geo, host),
+            "GEOIP" => is_ip && same(target),
             _ => false,
         };
         if hit {
@@ -847,6 +867,29 @@ mod tests {
         let mut back = String::new();
         flate2::read::GzDecoder::new(&z[..]).read_to_string(&mut back).unwrap();
         assert_eq!(back, text);
+    }
+
+    #[test]
+    fn a_list_is_named_only_for_what_it_holds() {
+        let mut geo = rv_rules::GeoData::default();
+        let key = |n: &str| rv_rules::mihomo::rule_set_key(&format!("rynet-provider://{n}"));
+        for (name, site, net) in [("chat", "domain:chat.example", "192.0.2.0"), ("video", "domain:video.example", "198.51.100.0")] {
+            let mut b = rv_rules::SiteBuilder::new(&key(name));
+            b.push(site, &geo);
+            geo.add_site(&key(name), b).unwrap();
+            geo.geoip.insert(key(name), vec![(net.parse().unwrap(), 24)]);
+        }
+        for (host, chat, video) in [
+            ("a.chat.example", true, false),
+            ("video.example", false, true),
+            ("192.0.2.7", true, false),
+            ("198.51.100.7", false, true),
+            ("203.0.113.7", false, false),
+            ("other.example", false, false),
+        ] {
+            assert_eq!((in_list(&geo, "chat", host), in_list(&geo, "video", host)), (chat, video), "{host}");
+        }
+        assert!(!in_list(&geo, "missing", "192.0.2.7") && !in_list(&geo, "missing", "video.example"));
     }
 
     #[test]

@@ -164,6 +164,14 @@ impl App {
         }
     }
 
+    pub fn lists_arrived(&mut self) {
+        match self.phase {
+            Phase::On => self.apply(self.settings.clone(), true),
+            Phase::Wait => self.lists_wait.once(REROUTE_MS, App::lists_arrived),
+            _ => {}
+        }
+    }
+
     pub fn set_rest(&mut self, sub: &str, mode: &str) {
         self.save_routes(|s| {
             if sub.is_empty() {

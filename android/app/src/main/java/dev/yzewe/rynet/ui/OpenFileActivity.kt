@@ -7,7 +7,7 @@ import android.os.Bundle
 import androidx.core.content.IntentCompat
 import dev.yzewe.rynet.R
 
-class PluginFileActivity : Activity() {
+class OpenFileActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val file: Uri? = when (intent?.action) {
@@ -16,8 +16,9 @@ class PluginFileActivity : Activity() {
             else -> null
         }
         if (file != null && file.scheme == "content" && file.authority?.startsWith(packageName) != true) {
-            runCatching { startActivity(SettingsActivity.installPlugin(this, file)) }.onFailure {
-                android.widget.Toast.makeText(this, getString(R.string.plugins_open_failed), android.widget.Toast.LENGTH_LONG).show()
+            val backup = file.path?.endsWith(".rynet") == true
+            runCatching { startActivity(if (backup) SettingsActivity.restore(this, file) else SettingsActivity.installPlugin(this, file)) }.onFailure {
+                android.widget.Toast.makeText(this, getString(if (backup) R.string.settings_backup_read_failed else R.string.plugins_open_failed), android.widget.Toast.LENGTH_LONG).show()
             }
         }
         finish()

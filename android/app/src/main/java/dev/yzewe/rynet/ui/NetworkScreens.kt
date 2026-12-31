@@ -98,22 +98,12 @@ private fun dnsSummary(settings: Settings): String {
 internal fun NetworkGroup(settings: Settings, onChange: (Settings) -> Unit) {
     var entry by rememberSaveable { mutableStateOf(false) }
     Header(stringResource(R.string.settings_net_protection))
-    Group(
-        listOf(
-            Item(
-                Glyph.Link,
-                stringResource(R.string.settings_net_chain),
-                stringResource(R.string.settings_net_chain_summary),
-                settings.chain
-            ) { onChange(settings.copy(chain = !settings.chain)) }
-        ),
-        after = {
-            Fold(settings.chain) {
-                val dest = rememberServerDests(listOfNotNull(settings.copy(chain = true).chainEntry())).firstOrNull()
-                SettingRow(Item(Glyph.Servers, stringResource(R.string.settings_net_chain_entry), dest?.name ?: stringResource(R.string.settings_net_chain_none)) { entry = true })
-            }
-        }
-    )
+    val chain = Item(
+        Glyph.Link,
+        stringResource(R.string.settings_net_chain),
+        stringResource(R.string.settings_net_chain_summary),
+        settings.chain
+    ) { onChange(settings.copy(chain = !settings.chain)) }
     Group(
         listOfNotNull(
             Item(
@@ -128,7 +118,16 @@ internal fun NetworkGroup(settings: Settings, onChange: (Settings) -> Unit) {
                 stringResource(R.string.settings_net_fragment_summary),
                 settings.fragment
             ) { onChange(settings.copy(fragment = !settings.fragment)) }
-        )
+        ),
+        top = {
+            Column {
+                SettingRow(chain)
+                Fold(settings.chain) {
+                    val dest = rememberServerDests(listOfNotNull(settings.copy(chain = true).chainEntry())).firstOrNull()
+                    SettingRow(Item(Glyph.Servers, stringResource(R.string.settings_net_chain_entry), dest?.name ?: stringResource(R.string.settings_net_chain_none)) { entry = true })
+                }
+            }
+        }
     )
     Reveal(settings.fragment) { FragmentBlock(settings, onChange) }
     if (entry) EntrySheet(settings.copy(chain = true).chainEntry(), { entry = false }) { onChange(settings.copy(chainSub = it.sub, chainProfile = it.profile)) }

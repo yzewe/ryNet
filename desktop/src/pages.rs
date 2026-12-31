@@ -256,21 +256,16 @@ fn dns(app: &App) -> Vec<R> {
         via_row = via_row.sub(s.server_dns_custom.clone());
     }
     let ways = pairs(&["tun", "proxy"].map(String::from), vec![t("Весь трафик", "All traffic"), t("Прокси", "Proxy")]);
-    let mac = cfg!(target_os = "macos");
-    let about = if mac {
-        t("На macOS работает только режим прокси", "Only proxy mode is available on macOS")
-    } else if tun {
+    let about = if tun {
         t("Трафик приложений идёт через VPN по правилам маршрутов", "App traffic goes through the VPN according to your routes")
     } else {
         t("Через VPN идёт то, что настроено на прокси", "Only apps configured for the proxy use the VPN")
     };
-    let mut out = vec![choice("seg", "s:connMode", t("Режим работы", "Connection mode"), &ways, &s.conn_mode).sub(about).off(mac && !tun)];
-    if !tun || !(app.tun_capable || mac) {
-        out.push(gap());
-    }
+    let mut out = vec![choice("seg", "s:connMode", t("Режим работы", "Connection mode"), &ways, &s.conn_mode).sub(about)];
+    out.push(gap());
     let mut size = None;
     if tun {
-        if !app.tun_capable && !mac {
+        if !app.tun_capable {
             out.push(
                 nav(
                     "s:grant",
@@ -280,6 +275,12 @@ fn dns(app: &App) -> Vec<R> {
                 .off(app.granting),
             );
         }
+        let about = if app.local_busy {
+            t("Порт занят другой программой, выберите другой", "Another app is using this port, choose a different one")
+        } else {
+            t("Для программ, где прокси указан вручную", "For apps with a proxy set manually")
+        };
+        out.push(nav("s:port", t("Порт прокси", "Proxy port"), about).value(format!("127.0.0.1:{}", s.port)));
         let mut mtu: Vec<(i64, String)> = vec![(0, t("Авто", "Auto")), (1500, "1500".into()), (1400, "1400".into()), (1280, "1280".into())];
         let own = !mtu.iter().any(|m| m.0 == s.mtu);
         mtu.push((-1, t("Свой", "Custom")));
@@ -512,12 +513,14 @@ fn auto(app: &App, transports: &[String]) -> Vec<R> {
         t("При близком пинге выбирает более быстрый", "With similar ping, picks the faster one"),
         s.auto_speed,
     ));
-    out.push(switch(
-        "s:autoSaveData",
-        t("Экономить лимитный трафик", "Save metered data"),
-        t("Проверять меньше серверов в лимитной сети", "Check fewer servers on a metered network"),
-        s.auto_save_data,
-    ));
+    if !cfg!(target_os = "macos") {
+        out.push(switch(
+            "s:autoSaveData",
+            t("Экономить лимитный трафик", "Save metered data"),
+            t("Проверять меньше серверов в лимитной сети", "Check fewer servers on a metered network"),
+            s.auto_save_data,
+        ));
+    }
     out.push(switch(
         "s:autoNotify",
         t("Сообщать о смене", "Notify on switch"),
@@ -642,20 +645,27 @@ fn look(app: &App) -> Vec<R> {
     colors.push(plus);
     let mut out = Vec::new();
     if crate::theme::styled() {
-        let styles = pairs(&["windows", "rynet"].map(String::from), vec!["Windows".into(), "ryNet".into()]);
+        let styles = pairs(
+            &["windows", "rynet"].map(String::from),
+            vec![if cfg!(target_os = "macos") { "macOS" } else { "Windows" }.into(), "ryNet".into()],
+        );
         out.push(choice("seg", "s:style", t("Стиль", "Style"), &styles, &s.style));
+    }
+    let grounds = pairs(&HOME_BGS.map(String::from), vec![t("Точки", "Dots"), t("Гладкий", "Smooth"), t("Без фона", "Plain")]);
+    if crate::theme::native() {
+        let now = if s.theme == "amoled" { "dark".into() } else { s.theme.clone() };
+        out.push(choice("seg", "s:theme", t("Тема", "Theme"), &themes[..3], &now));
+        out.push(choice("seg", "s:homeBg", t("Фон главного экрана", "Home screen background"), &grounds, &s.home_bg));
+        return out;
     }
     out.push(choice("seg", "s:theme", t("Тема", "Theme"), &themes, &s.theme));
     out.push(head(t("Цвета", "Colors")));
-    if !cfg!(target_os = "macos") {
-        out.push(switch("s:wallpaperColors", accent, about, s.wallpaper_colors));
-    }
+    out.push(switch("s:wallpaperColors", accent, about, s.wallpaper_colors));
     out.push(row("swatches", "s:color", "").opts(colors));
     let scale = if scales.iter().any(|x| x.0 == s.ui_scale) { s.ui_scale } else { 0 };
     out.push(choice("seg", "s:uiScale", t("Масштаб", "Scale"), &scales, &scale));
-    let grounds = vec![t("Точки", "Dots"), t("Гладкий", "Smooth"), t("Без фона", "Plain")];
     out.push(head(t("Фон главного экрана", "Home screen background")));
-    out.push(choice("grounds", "s:homeBg", "", &pairs(&HOME_BGS.map(String::from), grounds), &s.home_bg));
+    out.push(choice("grounds", "s:homeBg", "", &grounds, &s.home_bg));
     if !crate::theme::fluent() {
         out.extend([
             steps("s:cardRadius", t("Скругление карточек", "Card corners"), &CORNERS, s.section_radius, |n| {

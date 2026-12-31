@@ -42,6 +42,9 @@ tokio = { version = "1.53.1", features = ["test-util"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 rv-dbus = { path = "../rv-dbus" }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+rv-mac = { path = "../rv-mac" }
+
 [target.'cfg(windows)'.dependencies]
 rv-service = { path = "../rv-service" }
 wintun = "0.5.1"

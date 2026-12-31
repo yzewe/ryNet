@@ -152,6 +152,15 @@ fn nearest<T>(all: impl Iterator<Item = T>, q: &str, max: usize, name: impl Fn(&
     found.into_iter().take(max).map(|x| x.1).collect()
 }
 
+fn programs<'a>(all: &'a [Program], q: &str, max: usize) -> Vec<&'a Program> {
+    let mut found = nearest(all.iter(), q, max, |p| p.title.as_str());
+    if cfg!(target_os = "macos") {
+        let rest = all.iter().filter(|p| rank(&p.title, q).is_none());
+        found.extend(nearest(rest, q, max - found.len(), |p| p.name.as_str()));
+    }
+    found
+}
+
 impl Pane {
     fn shown<'a>(&self, app: &'a App) -> Vec<&'a Route> {
         let here = |r: &&Route| self.tab.is_empty() || r.scope.is_empty() || r.scope.iter().any(|s| s.0 == self.tab);
@@ -383,7 +392,7 @@ impl Pane {
         let guess = rules::guess(&q);
         let site = guess.as_ref().filter(|p| p.part == Part::Site).cloned();
         let site = site.or_else(|| rules::domain(&q).filter(|_| q.starts_with('.')).map(|d| piece(Part::Site, d)));
-        let mut apps: Vec<Program> = nearest(self.procs.iter(), &q, 8, |p| p.title.as_str()).into_iter().cloned().collect();
+        let mut apps: Vec<Program> = programs(&self.procs, &q, 8).into_iter().cloned().collect();
         let typed = self.query.trim();
         if guess.is_none()
             && site.is_none()
@@ -974,7 +983,7 @@ fn verify(app: &mut App) {
     app.ui.pane.run += 1;
     let run = app.ui.pane.run;
     let service = services::READY.iter().find(|r| q.len() > 1 && (rank(r.title(), &q).is_some_and(|n| n < 2) || r.key == q));
-    let named = || nearest(platform::processes().into_iter(), &q, 1, |p| p.title.as_str()).pop().map(|p| piece(Part::App, p.name));
+    let named = || programs(&platform::processes(), &q, 1).pop().map(|p| piece(Part::App, p.name.as_str()));
     let (what, asked) = match service {
         Some(r) => (r.pieces(), Some(piece(Part::Site, services::site_of(r.host)))),
         None => {

@@ -3,7 +3,7 @@
 use rv_core::{cover, geodat};
 use rv_desktop::{core, fetch, logfile, pair, qr, store, tray, tun, usage};
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use rv_desktop::netwatch;
 #[cfg(windows)]
 use rv_desktop::service;
@@ -121,6 +121,8 @@ fn finish_on_signal(core: tokio::sync::mpsc::UnboundedSender<core::Cmd>) {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    rv_mac::enter();
     #[cfg(windows)]
     if let Some(code) = service::command() {
         std::process::exit(code);
@@ -220,7 +222,7 @@ fn main() {
     emit(
         json!({ "ev": "ready", "version": env!("CARGO_PKG_VERSION"), "tunCapable": tun::capable(), "elevated": elevated, "blocked": blocked }),
     );
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     netwatch::start({
         let core = core.clone();
         Box::new(move |online| {
@@ -428,7 +430,11 @@ fn main() {
             #[cfg(windows)]
             "titlebar" => titlebar(n("hwnd", 0), b("dark"), v.get("caption").and_then(Value::as_u64)),
             "geo" => {
-                std::thread::spawn(move || fetch::update_rules(&v));
+                std::thread::spawn(move || {
+                    if fetch::update_rules(&v) {
+                        emit(json!({ "ev": "lists" }));
+                    }
+                });
             }
             _ => {}
         }

@@ -626,7 +626,7 @@ data class Settings(
                     gone.forEach { GeoDat.remove(app, it) }
                     runCatching {
                         val sub = Subs.selection(app)?.let { sel -> Subs.list(app).firstOrNull { it.id == sel.sub } }
-                        Geo.update(app, sub?.let { Subs.geoTexts(app, it) }.orEmpty())
+                        if (Geo.update(app, sub?.let { Subs.geoTexts(app, it) }.orEmpty())) dev.yzewe.rynet.vpn.RynetService.applyLists(app)
                     }
                 }.start()
             }

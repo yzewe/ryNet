@@ -128,31 +128,19 @@ impl App {
             app.connect();
         };
         let through = t("Включить через прокси", "Use proxy mode");
-        let ask = if cfg!(target_os = "macos") {
-            dialogs::Confirm::new(
-                t("На macOS работает только режим прокси", "Only proxy mode is available on macOS"),
-                t(
-                    "Через VPN пойдут браузер и приложения, которые используют системный прокси.",
-                    "Browsers and apps that use the system proxy will go through the VPN.",
-                ),
-                through,
-                proxy,
-            )
-        } else {
-            dialogs::Confirm::new(
-                t("Нужны права для режима «Весь трафик»", "“All traffic” mode needs permission"),
-                t(
-                    "Чтобы направлять через VPN все приложения, один раз подтвердите права администратора. Либо включите режим прокси.",
-                    "To send every app through the VPN, confirm administrator rights once. Or use proxy mode.",
-                ),
-                t("Разрешить", "Allow"),
-                |app| {
-                    app.connect_granted = true;
-                    app.grant_tun();
-                },
-            )
-            .or(through, proxy)
-        };
+        let ask = dialogs::Confirm::new(
+            t("Нужны права для режима «Весь трафик»", "“All traffic” mode needs permission"),
+            t(
+                "Чтобы направлять через VPN все приложения, один раз подтвердите права администратора. Либо включите режим прокси.",
+                "To send every app through the VPN, confirm administrator rights once. Or use proxy mode.",
+            ),
+            t("Разрешить", "Allow"),
+            |app| {
+                app.connect_granted = true;
+                app.grant_tun();
+            },
+        )
+        .or(through, proxy);
         dialogs::confirm(self, ask);
         true
     }
@@ -268,6 +256,9 @@ impl App {
             app.mark(SETTINGS);
             if let Err(e) = done {
                 app.connect_granted = false;
+                if cfg!(target_os = "macos") && app.phase == Phase::On {
+                    app.set("connMode", json!("proxy"), false);
+                }
                 let about = t(
                     "Выполните эту команду в терминале, затем ещё раз нажмите «Разрешить».",
                     "Run this command in a terminal, then press “Allow” again.",

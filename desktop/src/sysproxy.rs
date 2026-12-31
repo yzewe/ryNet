@@ -118,10 +118,12 @@ mod sys {
 #[cfg(target_os = "macos")]
 mod sys {
     use crate::platform::out;
+    use crate::store;
+    use serde_json::{Value, json};
 
     pub struct Old {
         service: String,
-        kind: &'static str,
+        kind: String,
         on: bool,
         server: String,
         port: String,
@@ -144,12 +146,16 @@ mod sys {
         all.lines().skip(1).filter(|l| !l.starts_with('*') && !l.trim().is_empty()).map(|l| l.trim().to_string()).collect()
     }
 
-    fn read(service: &str, kind: &'static str) -> Option<Old> {
+    fn backup() -> std::path::PathBuf {
+        store::path("proxy-backup.json")
+    }
+
+    fn read(service: &str, kind: &str) -> Option<Old> {
         let v = out("networksetup", &[&format!("-get{kind}"), service])?;
         let get = |k: &str| {
             v.lines().filter_map(|l| l.split_once(':')).find(|(n, _)| n.trim() == k).map_or(String::new(), |(_, v)| v.trim().to_string())
         };
-        Some(Old { service: service.into(), kind, on: get("Enabled") == "Yes", server: get("Server"), port: get("Port") })
+        Some(Old { service: service.into(), kind: kind.into(), on: get("Enabled") == "Yes", server: get("Server"), port: get("Port") })
     }
 
     pub fn enable(s: &mut State, port: i64) -> bool {
@@ -160,6 +166,8 @@ mod sys {
         if s.is_none() {
             let prev: Option<Vec<Old>> = services.iter().flat_map(|v| KINDS.map(|k| read(v, k))).collect();
             let Some(prev) = prev else { return false };
+            let was: Value = prev.iter().map(|o| json!([o.service, o.kind, o.on, o.server, o.port])).collect();
+            store::write(&backup(), json!({ "port": port, "was": was }).to_string().as_bytes());
             *s = Some(prev);
         }
         let port = port.to_string();
@@ -191,10 +199,25 @@ mod sys {
         }
         if ok {
             *s = None;
+            let _ = std::fs::remove_file(backup());
         }
     }
 
-    pub fn recover(_: &mut State) {}
+    pub fn recover(s: &mut State) {
+        if s.is_some() || !backup().exists() {
+            return;
+        }
+        let saved = Value::Object(store::read_json(&backup()));
+        let port = saved["port"].as_i64().unwrap_or(0).to_string();
+        let ours = |o: &Old| read(&o.service, &o.kind).is_some_and(|n| n.on && n.server == "127.0.0.1" && n.port == port);
+        let one = |v: &Value| {
+            let s = |i: usize| v[i].as_str().unwrap_or_default().to_string();
+            Old { service: s(0), kind: s(1), on: v[2] == true, server: s(3), port: s(4) }
+        };
+        let was = saved["was"].as_array().into_iter().flatten().map(one);
+        *s = Some(was.filter(ours).collect());
+        disable(s);
+    }
 }
 
 #[cfg(target_os = "linux")]

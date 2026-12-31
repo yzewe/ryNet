@@ -423,7 +423,13 @@ fn server_menu(app: &App, id: &str) -> Vec<O> {
     let local = sub == local::ID && (here || app.peeked()) && !picking;
     let mut out = Vec::new();
     if !s.supported && !s.reason.is_empty() {
-        out.extend([info("", s.reason.clone()), line()]);
+        let no = t("не поддерживается", "not supported");
+        let why = if s.reason.contains(&no) {
+            s.reason.clone()
+        } else {
+            format!("{}: {}", t("Не поддерживается", "Not supported"), s.reason)
+        };
+        out.extend([info("", why), line()]);
     }
     if fine && (here || !picking) {
         let live = app.phase == Phase::On && app.connected_server.sub == sub && app.connected_server.remarks == remarks;
@@ -562,9 +568,9 @@ fn sub_menu(app: &App, id: &str) -> Vec<O> {
     out
 }
 
-pub fn ask(app: &mut App, id: &str, x: f32, y: f32) {
+pub fn items(app: &App, id: &str) -> Vec<O> {
     let (scope, rest) = id.split_once(':').unwrap_or((id, ""));
-    let items = match scope {
+    match scope {
         "server" => server_menu(app, rest),
         "sub" => sub_menu(app, rest),
         "route" => routes::menu(app, rest),
@@ -586,7 +592,12 @@ pub fn ask(app: &mut App, id: &str, x: f32, y: f32) {
             item("clear", "delete", t("Очистить", "Clear")).bad(true),
         ],
         _ => Vec::new(),
-    };
+    }
+}
+
+pub fn ask(app: &mut App, id: &str, x: f32, y: f32) {
+    let items = items(app, id);
+    let scope = id.split_once(':').map_or(id, |x| x.0);
     let anchored = matches!(scope, "sort" | "log" | "rest" | "pane");
     let mut ui = std::mem::take(&mut app.ui);
     ui.menu(id, items, x, y, anchored);

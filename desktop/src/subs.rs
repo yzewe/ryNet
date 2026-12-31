@@ -216,7 +216,7 @@ impl App {
         } else if !is_new && !relink && self.settings.refresh_notices {
             self.refresh_notice(&sub);
         }
-        if !self.settings.geo_sources.is_empty() {
+        if self.settings.has_lists() {
             self.update_geo();
         }
     }
@@ -708,7 +708,7 @@ impl App {
         }
     }
 
-    pub fn sub_facts(&self, s: &Sub) -> String {
+    pub fn sub_left(&self, s: &Sub) -> Vec<String> {
         let mut facts = Vec::new();
         if s.total > 0 {
             facts.push(t("%1 из %2", "%1 of %2").replace("%1", &fmt::bytes(s.upload + s.download)).replace("%2", &fmt::bytes(s.total)));
@@ -720,6 +720,11 @@ impl App {
                 t("Закончится ", "Expires ") + &fmt::until(s.expire)
             });
         }
+        facts
+    }
+
+    pub fn sub_facts(&self, s: &Sub) -> String {
+        let mut facts = self.sub_left(s);
         if s.updated > 0 {
             facts.push(t("Обновлена ", "Updated ") + &fmt::ago(now_s() - s.updated));
         }

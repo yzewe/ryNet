@@ -1,5 +1,6 @@
 use rv_config::{Network, Outbound, OutboundKind, Profile, Security, UdpMask};
 use serde_json::{Value, json};
+use std::net::IpAddr;
 
 use crate::Proxy;
 use crate::lang::t;
@@ -58,6 +59,9 @@ pub fn outbound_kind(ob: &Outbound) -> String {
             parts.push("Hysteria 2");
             if ob.stream.finalmask.udp.iter().any(|m| matches!(m, UdpMask::Salamander { .. })) {
                 parts.push("salamander");
+            }
+            if ob.stream.finalmask.udp.iter().any(|m| matches!(m, UdpMask::Xicmp(_))) {
+                parts.push("ICMP");
             }
             return parts.join(" · ");
         }
@@ -147,7 +151,7 @@ pub fn describe(text: &str) -> Result<Value, rv_config::Error> {
                             k => format!("{k} {}", crate::lang::t("не поддерживается", "is not supported")),
                         })
                     }
-                    Some(ob) => Proxy::build(p, &ob.tag, None).map(|_| ()).map_err(|e| e.to_string()),
+                    Some(ob) => Proxy::build(p, &ob.tag, None).map(|_| ()).map_err(crate::Error::reason),
                 };
                 json!({
                     "remarks": p.remarks,
@@ -199,7 +203,7 @@ fn members(p: &Profile) -> Value {
     Value::Array(
         list.into_iter()
             .map(|o| {
-                let check = Proxy::build(p, &o.tag, None).map(|_| ()).map_err(|e| e.to_string());
+                let check = Proxy::build(p, &o.tag, None).map(|_| ()).map_err(crate::Error::reason);
                 json!({
                     "name": format!("{}{}{}", p.remarks, rv_config::MEMBER_SEP, o.tag),
                     "tag": o.tag,
@@ -413,6 +417,23 @@ pub fn details(text: &str, remarks: &str) -> Result<Value, String> {
         match m {
             UdpMask::Salamander { password, .. } => tr.push(secret("Salamander", password.clone())),
             UdpMask::Custom(_) => tr.push(row(t("Маска UDP", "UDP mask"), t("свой заголовок", "custom header").into())),
+            UdpMask::Xicmp(ips) => {
+                tr.push(row(t("Маска UDP", "UDP mask"), "ICMP".into()));
+                if !ips.is_empty() {
+                    let ips: Vec<String> = ips.iter().map(ToString::to_string).collect();
+                    tr.push(row(t("Адреса", "Addresses"), ips.join(", ")));
+                }
+            }
+            UdpMask::Hop(h) => {
+                if !h.ports.is_empty() || h.local {
+                    tr.push(row(t("Прыжки портов", "Port hopping"), ports(h.ports.len())));
+                }
+                if !h.ips.is_empty() {
+                    let whole = |ip: &IpAddr| if ip.is_ipv4() { 32 } else { 128 };
+                    let ips = h.ips.iter().map(|(ip, n)| if *n == whole(ip) { ip.to_string() } else { format!("{ip}/{n}") });
+                    tr.push(row(t("Адреса", "Addresses"), ips.collect::<Vec<_>>().join(", ")));
+                }
+            }
             UdpMask::Other(n) => tr.push(row(t("Маска UDP", "UDP mask"), n.clone())),
         }
     }
@@ -439,10 +460,7 @@ pub fn details(text: &str, remarks: &str) -> Result<Value, String> {
             tr.push(row("Brutal", format!("↑ {} · ↓ {}", mbps(q.brutal_up), mbps(q.brutal_down))));
         }
         if !q.udp_hop_ports.is_empty() {
-            tr.push(row(t("Прыжки портов", "Port hopping"), {
-                let n = q.udp_hop_ports.len();
-                format!("{n} {}", crate::lang::forms(n, "порт", "порта", "портов", "port", "ports"))
-            }));
+            tr.push(row(t("Прыжки портов", "Port hopping"), ports(q.udp_hop_ports.len())));
         }
     }
     let title = match net_label(net) {
@@ -507,11 +525,18 @@ fn seconds(n: impl std::fmt::Display) -> String {
     format!("{n} {}", t("с", "s"))
 }
 
+fn ports(n: usize) -> String {
+    match n {
+        0 => t("исходящий порт", "outgoing port").into(),
+        n => format!("{n} {}", crate::lang::forms(n, "порт", "порта", "портов", "port", "ports")),
+    }
+}
+
 fn mbps(bytes: u64) -> String {
     if bytes == 0 {
         return "—".into();
     }
-    let v = bytes as f64 * 8.0 / (1024.0 * 1024.0);
+    let v = bytes as f64 * 8.0 / 1e6;
     let v = if v < 10.0 { format!("{:.1}", v).trim_end_matches(".0").to_string() } else { format!("{v:.0}") };
     format!("{v} {}", t("Мбит/с", "Mbps"))
 }
@@ -519,11 +544,21 @@ fn mbps(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn an_unknown_mask_is_named_in_words() {
+        let mut p = rv_config::parse_subscription("hysteria2://pw@h.example:443?sni=h.example#h").unwrap().remove(0);
+        p.outbounds[0].stream.finalmask.udp = vec![rv_config::UdpMask::Other("xdns".into())];
+        let e = crate::Proxy::build(&p, &p.outbounds[0].tag, None).err().unwrap();
+        let want = crate::lang::t("маскировка", "masking");
+        let why = e.reason();
+        assert!(why.contains(want) && why.contains("xdns") && !why.contains("unsupported"), "{why}");
+    }
+
+    #[test]
     fn units_are_readable() {
         assert_eq!(super::cut("none", 28), "none");
         assert_eq!(super::cut(&"x".repeat(29), 28), "x".repeat(28) + "…");
-        assert_eq!(super::mbps(100 * 1024 * 1024 / 8), "100 Мбит/с");
-        assert_eq!(super::mbps(5 * 1024 * 1024 / 16), "2.5 Мбит/с");
+        assert_eq!(super::mbps(12_500_000), "100 Мбит/с");
+        assert_eq!(super::mbps(312_500), "2.5 Мбит/с");
         assert_eq!(super::seconds(30), "30 с");
     }
 

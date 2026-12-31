@@ -49,6 +49,8 @@ pub fn site(host: &str) -> String {
 pub fn app(name: &str) -> Look {
     let text = name.strip_suffix(".exe").unwrap_or(name);
     let known = services::READY.iter().find(|r| text.eq_ignore_ascii_case(r.key));
+    #[cfg(target_os = "macos")]
+    let text = &crate::platform::bundle(text).map_or(text.to_string(), |b| b.0);
     look(known.map_or(icon("apps"), |r| r.key), text)
 }
 
@@ -138,7 +140,7 @@ pub fn pic(r: &Route) -> &'static str {
 pub fn stack(all: &[Look]) -> (Vec<O>, String) {
     let take = if all.len() > 4 { 3 } else { all.len() };
     let more = if all.len() > take { format!("+{}", (all.len() - take).min(99)) } else { String::new() };
-    (all.iter().take(take).enumerate().map(|(i, l)| opt(i.to_string(), "").kind("pic").pic(l.pic)).collect(), more)
+    (all.iter().take(take).enumerate().map(|(i, l)| opt(i.to_string(), "").sub(l.text.as_str()).kind("pic").pic(l.pic)).collect(), more)
 }
 
 pub fn action_name(action: &str) -> String {

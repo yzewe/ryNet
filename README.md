@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.webp">
-  <img src=".github/assets/banner-light.webp" alt="ryNet — защищённые подключения на своём ядре. Android, Windows и Linux" width="100%">
+  <img src=".github/assets/banner-light.webp" alt="ryNet — защищённые подключения на своём ядре. Android, Windows, macOS и Linux" width="100%">
 </picture>
 
 <p align="center">
@@ -11,7 +11,7 @@
   <a href="https://rynet.app/"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/btn-site-dark.webp"><img src=".github/assets/btn-site-light.webp" alt="rynet.app" height="48"></picture></a>
 </p>
 
-<p align="center">Клиент для защищённых подключений со своим ядром на Rust:<br>Android, Android TV, Windows и Linux.</p>
+<p align="center">Клиент для защищённых подключений со своим ядром на Rust:<br>Android, Android TV, Windows, macOS и Linux.</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/features-dark.webp">
@@ -38,7 +38,7 @@ ClientHello совпадает с uTLS: Chrome, Firefox, Safari, iOS, Edge.
 |---|---|
 | [`core`](core) | ядро на Rust |
 | [`android`](android) | приложение для Android и Android TV (Kotlin, Jetpack Compose) |
-| [`desktop`](desktop) | приложение для Windows и Linux (Rust, Slint) |
+| [`desktop`](desktop) | приложение для Windows, macOS и Linux (Rust, Slint) |
 | [`router`](router) | ryNet для роутеров MikroTik и OpenWrt (Rust) |
 | [`plugins`](plugins) | SDK плагинов и сами плагины (WebAssembly) |
 
@@ -55,6 +55,7 @@ cd router && cargo build --release
 
 Пакеты для Linux и Windows собирает [`desktop/packaging/build.sh`](desktop/packaging/build.sh): `desktop/packaging/build.sh out linux windows`.
 Установщики для Windows делает [`pack.cmd`](desktop/packaging/windows/pack.cmd), нужны WiX 3 и Inno Setup.
+Образ для macOS собирается на Mac: [`desktop/packaging/macos/build.sh`](desktop/packaging/macos/build.sh), нужен Xcode.
 
 ## Лицензия
 

@@ -1,0 +1,142 @@
+import { Theme, L, Motion } from "theme.slint";
+import { Icons } from "icons.slint";
+import { S } from "state.slint";
+import { T, Btn, IconBtn, Press, Switch, Bar, HintView } from "kit.slint";
+import { Orb, Backdrop } from "home.slint";
+
+component Choice inherits HorizontalLayout {
+    in property <string> text;
+    in-out property <bool> on;
+    callback turned();
+    height: 44px;
+    VerticalLayout { alignment: center; T { text: root.text; } }
+    Rectangle { }
+    VerticalLayout {
+        alignment: center;
+        Press {
+            width: Theme.fluent ? 40px : 52px;
+            height: Theme.fluent ? 20px : 32px;
+            ring: self.height / 2;
+            label: root.text;
+            clicked => { root.on = !root.on; root.turned(); }
+            Switch { on: root.on; hot: parent.hot; down: parent.down; }
+        }
+    }
+}
+
+export component Setup inherits Window {
+    in property <string> version;
+    in property <string> trouble;
+    in property <float> part;
+    in property <bool> old;
+    in property <string> folder;
+    in-out property <bool> icon-too: true;
+    in-out property <bool> for-all;
+    property <bool> more;
+    property <bool> busy: S.status > 0;
+    property <bool> asks: root.for-all ? !root.old && root.part <= 0 : root.part >= 1;
+    property <length> d: 144px;
+    property <length> mid: 152px;
+    callback go();
+    callback browse();
+    callback moved();
+    title: "ryNet";
+    icon: @image-url("../assets/icons/app-128.png");
+    background: Theme.bg;
+    default-font-size: Theme.size;
+    default-font-family: Theme.words;
+    min-width: 400px;
+    max-width: 400px;
+    min-height: 440px;
+    max-height: 440px;
+
+    Backdrop {
+        width: 100%;
+        height: 100%;
+        lit: root.busy;
+        full: root.width;
+        at-x: root.width / 2;
+        at-y: root.mid;
+        core: root.d / 2;
+    }
+
+    if !root.more: Rectangle {
+        Orb {
+            x: (parent.width - self.width) / 2;
+            y: root.mid - self.height / 2;
+            d: root.d;
+            glyph: 40px;
+            sign: S.status == 2 ? Icons.check : Icons.download;
+            label: go.text;
+        }
+        T { x: 0px; y: 246px; width: 100%; height: 36px; horizontal-alignment: center; text: "ryNet"; font-size: 28px; font-weight: 600; }
+        T {
+            x: 24px;
+            y: 282px;
+            width: parent.width - 48px;
+            height: 40px;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+            wrap: word-wrap;
+            text: root.trouble != "" ? root.trouble : root.version;
+            color: root.trouble != "" ? Theme.bad : Theme.text2;
+        }
+        Bar { x: (parent.width - self.width) / 2; y: 346px; width: 200px; value: root.part; visible: S.status == 1; }
+        T {
+            x: 0px;
+            y: 358px;
+            width: 100%;
+            height: 24px;
+            horizontal-alignment: center;
+            visible: root.busy;
+            color: Theme.text2;
+            text: S.status == 2 ? L.t("Готово", "Done") : root.asks ? L.t("Подтвердите запрос Windows", "Confirm the Windows prompt") : root.old ? L.t("Обновляется…", "Updating…") : L.t("Устанавливается…", "Installing…");
+        }
+        go := Btn {
+            x: (parent.width - self.width) / 2;
+            y: 336px;
+            width: 168px;
+            height: 36px;
+            visible: !root.busy;
+            kind: "main";
+            text: root.trouble != "" ? L.t("Повторить", "Retry") : root.old ? L.t("Обновить", "Update") : L.t("Установить", "Install");
+            clicked => { root.go(); }
+        }
+        if !root.old && !root.busy: Btn {
+            x: (parent.width - self.width) / 2;
+            y: 384px;
+            kind: "flat";
+            text: L.t("Параметры", "Options");
+            clicked => { root.more = true; }
+        }
+    }
+
+    if root.more: VerticalLayout {
+        padding: 24px;
+        spacing: 4px;
+        T { text: L.t("Параметры", "Options"); font-size: 20px; font-weight: 600; height: 40px; }
+        T { text: L.t("Папка", "Folder"); color: Theme.text2; height: 24px; }
+        HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: Theme.radius;
+                border-width: Theme.hair;
+                border-color: Theme.line;
+                background: Theme.card;
+                T { x: 10px; width: parent.width - 20px; height: 100%; text: root.folder; overflow: elide; }
+            }
+            IconBtn { icon: Icons.folder; label: L.t("Выбрать папку", "Choose a folder"); clicked => { root.browse(); } }
+        }
+        Rectangle { height: 8px; }
+        Choice { text: L.t("Значок на рабочем столе", "Desktop shortcut"); on <=> root.icon-too; }
+        Choice { text: L.t("Для всех пользователей", "For all users"); on <=> root.for-all; turned => { root.moved(); } }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            Btn { height: 36px; width: 120px; kind: "main"; text: L.t("Готово", "Done"); clicked => { root.more = false; } }
+        }
+    }
+    HintView { room-x: root.width; room-y: root.height; }
+}

@@ -304,7 +304,7 @@
                 android:value="true" />
         </service>
         <activity
-            android:name=".ui.PluginFileActivity"
+            android:name=".ui.OpenFileActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
@@ -330,6 +330,14 @@
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.rnp" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.rnp" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.rnp" />
+                <data android:pathPattern=".*\\.rynet" />
+                <data android:pathPattern=".*\\..*\\.rynet" />
+                <data android:pathPattern=".*\\..*\\..*\\.rynet" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.rynet" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.rynet" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.rynet" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.rynet" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\..*\\.rynet" />
             </intent-filter>
         </activity>
     </application>

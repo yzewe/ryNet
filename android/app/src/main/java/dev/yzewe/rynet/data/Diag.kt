@@ -52,6 +52,8 @@ object Diag {
         if (recorder != null) write(ctx, line(name, kv))
     }
 
+    internal fun busy(ctx: Context, vararg kv: Pair<String, Any?>) = write(ctx, line("busy", kv))
+
     internal fun line(name: String, kv: Array<out Pair<String, Any?>>): JSONObject {
         val o = JSONObject().put("t", Instant.now().toString()).put("ev", name)
         for ((k, v) in kv) o.put(k, v ?: JSONObject.NULL)
@@ -216,7 +218,8 @@ object Diag {
     private fun stream(ctx: Context, sub: String, remarks: String): JSONObject? = runCatching {
         val p = JSONObject(Subs.rawProfile(ctx, sub, remarks) ?: return null)
         val obs = p.optJSONArray("outbounds") ?: return null
-        val ob = (0 until obs.length()).map { obs.getJSONObject(it) }.firstOrNull { it.optString("protocol") !in setOf("freedom", "blackhole", "dns") } ?: return null
+        val ob = (0 until obs.length()).map { obs.getJSONObject(it) }.filter { it.optString("protocol") !in setOf("freedom", "blackhole", "dns") }
+            .let { all -> all.firstOrNull { it.optString("tag") == remarks.substringAfter(Profile.MEMBER_SEP, "") } ?: all.firstOrNull() } ?: return null
         val ss = ob.optJSONObject("streamSettings") ?: JSONObject()
         val keys = { o: JSONObject? -> o?.keys()?.asSequence()?.sorted()?.joinToString(",") }
         val port = ob.optJSONObject("settings")?.let { st ->
